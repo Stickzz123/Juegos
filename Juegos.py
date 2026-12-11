@@ -1621,7 +1621,6 @@ class Lanzador:
     def ejecutar(self):
         self.root.mainloop()
 
-
 def main():
     args = sys.argv[1:]
     if len(args) >= 2 and args[0] == "--escalar":         # así abre el lanzador cada juego
@@ -1632,7 +1631,6 @@ def main():
         ejecutar_escalado(args[1], valor("--usuario", "invitado"), int(ancho) if ancho.isdigit() else 0)
     else:
         Lanzador().ejecutar()
-
 
 if __name__ == "__main__":
     main()
