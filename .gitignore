@@ -1,0 +1,11 @@
+__pycache__/
+
+*.pyc
+
+*.tmp
+
+partidas/
+
+usuarios.json
+
+*_progreso.json

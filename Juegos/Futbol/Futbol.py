@@ -1,0 +1,2069 @@
+# -*- coding: utf-8 -*-
+"""
+FÚTBOL 2D  -  al estilo Haxball
+================================
+Fichas redondas, un balón y dos porterías. Gana quien marque más goles.
+
+Se abre con:   python3 futbol.py --usuario NOMBRE
+Tu progreso se guarda en  partidas/NOMBRE.json  (al acabar cada partido y al cerrar).
+
+Modos
+    PARTIDA RÁPIDA
+        1 contra 1      tú contra el bot
+        1 contra 1      dos humanos en el mismo teclado
+        2 contra 2      2 humanos contra 2 bots
+        2 contra 2      1 humano y 1 bot contra 2 bots
+        (nivel del bot y duración del partido se eligen en la pantalla; si hay empate: gol de oro)
+    MODO HISTORIA
+        6 capítulos de 4 partidos, con diálogos: el barrio, la liga escolar, el torneo de la ciudad,
+        el campeonato nacional, la selección y el Mundial. Cada partido es un poco más difícil.
+        Algunos tienen sorpresas: porterías diminutas, balón gigante, hielo, 1 contra 2, 2 contra 3...
+        Cada partido se desbloquea al ganar el anterior. Hasta 3 estrellas según los goles que encajes.
+
+Controles
+    Jugador 1     mover: W A S D          chutar: ESPACIO (o Mayús izquierda)
+    Jugador 2     mover: flechas          chutar: ENTER (o Control derecho)
+    Si juegas tú solo puedes usar cualquiera de los dos juegos de teclas.
+    Para chutar, pulsa la tecla cuando toques el balón (vale pulsarla justo un poquito antes).
+    ¡No la dejes pulsada! No vuelves a chutar y te vas poniendo pesado: cada vez más lento.
+    Esc o P: pausa
+"""
+
+import json
+import math
+import os
+import random
+import sys
+import time
+import tkinter as tk
+
+# ============================================================== CONSTANTES
+ANCHO, ALTO = 960, 640
+FPS = 60
+FUENTE = "Helvetica"
+
+# el campo: de portería a portería (X0..X1) y de banda a banda (Y0..Y1)
+X0, X1 = 80, 880
+Y0, Y1 = 140, 540
+CX, CY = (X0 + X1) / 2, (Y0 + Y1) / 2
+PROF_RED = 38                   # lo que se mete la red hacia atrás
+R_CENTRO = 70                   # círculo central
+ALTO_PORTERIA = 130             # hueco normal entre los postes
+R_POSTE = 5
+CHAFLAN = 40                    # las esquinas del campo están cortadas en diagonal: el balón no se encaja
+
+# física (velocidades en píxeles por paso de 1/60 s)
+SUBPASOS = 3                    # cada paso se calcula en trozos pequeños
+R_JUG, R_BOLA = 16, 10
+MASA_JUG = 2.0
+ACEL, AMORT_JUG = 0.11, 0.96
+ACEL_HIELO, AMORT_HIELO = 0.045, 0.985
+AMORT_BOLA, AMORT_BOLA_HIELO = 0.99, 0.994
+FUERZA_PATADA = 5.0
+MARGEN_PATADA = 4               # se puede chutar a esta distancia del balón (desde el borde)
+VENTANA_PATADA = 8              # pasos que vale una pulsación de chutar (por si pulsas un poco antes)
+# dejar pulsada la tecla de chutar te pone pesado (peso de 0 a 1) y te mueves más despacio
+GRACIA_PESO = 15                # pasos con la tecla pulsada antes de empezar a pesar
+CARGA_PESO = 90                 # pasos más hasta pesar del todo
+ALIVIO_PESO = 1 / 40            # peso que se quita en cada paso al soltar la tecla
+FRENO_PESO = 0.75               # con el peso al máximo solo te queda un 25 % de fuerza al correr
+E_BOLA_JUG, E_JUG_JUG = 0.5, 0.3            # lo que rebotan entre sí
+E_BOLA_PARED, E_JUG_PARED = 0.55, 0.15      # y contra las bandas
+FRAMES_CUENTA = 75              # 3, 2, 1... antes de cada saque
+FRAMES_GOL = 110                # lo que dura la celebración
+FRAMES_SAQUE_MAX = 7 * FPS      # si nadie toca el balón en el saque, se suelta
+ORO_MAX = 90                    # segundos máximos de gol de oro (después, empate)
+# balón atascado junto a una banda o en una esquina (los jugadores lo chutan y no sale de ahí)
+RADIO_ATASCO = 40               # si no se aleja más que esto de donde estaba...
+BANDA_ATASCO = 55               # ...y está a menos de esto de una banda o de la línea de fondo:
+ATASCO_BOT = 30                 # pasos atascado: los bots van directos a por él (o se apartan)
+FRAMES_ATASCO = 4 * FPS         # pasos atascado: el árbitro pita y lo saca hacia dentro
+SACAR_ATASCO = 110              # cuánto lo mete hacia el centro del campo
+
+# colores
+FUERA, RAYA_A, RAYA_B = "#557a40", "#78a653", "#64934a"
+LINEA = "#f4f8ef"
+RED_FONDO, RED_BORDE = "#6c9455", "#d6e3cb"
+EQUIPO = [("#e5392f", "#7d130d"), ("#2f7fe0", "#0e377d")]       # (relleno, borde) de rojo y azul
+POSTE = "#1c2a96"
+PANEL = "#12241a"
+BOTON, BOTON_ON, BORDE_BOTON = "#1d3a24", "#2d5c38", "#9fd38a"
+ORO = "#ffd23f"
+TEXTO_SUAVE = "#cfe8c4"
+
+# ============================================================== DATOS
+NIVELES = ["Fácil", "Normal", "Difícil"]
+CLAVES_NIVEL = ["facil", "normal", "dificil"]
+TIEMPOS = [60, 120, 180, 300]
+NOMBRE_TIEMPO = ["1 min", "2 min", "3 min", "5 min"]
+
+# cómo juega el bot con dificultad 0 (Fácil), 0.5 (Normal) y 1 (Difícil); entre medias se mezcla:
+#   vel = fracción de la velocidad máxima, reaccion = cada cuántos pasos piensa,
+#   error = cuánto falla al apuntar, pred = cuánto adelanta la posición del balón,
+#   cos = lo bien alineado que tiene que estar para chutar
+BOT = [
+    {"vel": 0.72, "reaccion": 14, "error": 0.30, "pred": 0.0, "cos": 0.50},
+    {"vel": 0.88, "reaccion": 7, "error": 0.12, "pred": 0.6, "cos": 0.70},
+    {"vel": 1.00, "reaccion": 3, "error": 0.04, "pred": 1.0, "cos": 0.82},
+]
+NIVEL_DIF = [0.0, 0.5, 1.0]     # la dificultad de cada nivel de la partida rápida
+BRUNO = 0.7                     # en la historia, tu compañero juega con esta parte de la dificultad
+DIF_DEFIENDE = 0.3              # desde esta dificultad, el bot se pone delante de los tiros
+
+# dónde se colocan al sacar (distancia al centro en x, desplazamiento en y), según cuántos son
+FORMACION = {1: [(130, 0)], 2: [(100, -60), (230, 60)], 3: [(100, -60), (220, 80), (300, -70)]}
+
+# Partida rápida. "equipos" = quién controla a cada jugador (rojo, azul): j1, j2 o bot.
+MODOS = [
+    {"clave": "1v1_bot", "titulo": "1 CONTRA 1", "sub": "Tú contra el bot",
+     "equipos": (["j1"], ["bot"]), "nombres": ("{u}", "Bot {n}"),
+     "iconos": (["TÚ"], ["bot"])},
+    {"clave": "1v1_humano", "titulo": "1 CONTRA 1", "sub": "Dos humanos, mismo teclado",
+     "equipos": (["j1"], ["j2"]), "nombres": ("Jugador 1", "Jugador 2"),
+     "iconos": (["J1"], ["J2"])},
+    {"clave": "2v2_humanos", "titulo": "2 CONTRA 2", "sub": "2 humanos contra 2 bots",
+     "equipos": (["j1", "j2"], ["bot", "bot"]), "nombres": ("Humanos", "Bots {n}"),
+     "iconos": (["J1", "J2"], ["bot", "bot"])},
+    {"clave": "2v2_mixto", "titulo": "2 CONTRA 2", "sub": "1 humano y 1 bot contra 2 bots",
+     "equipos": (["j1", "bot"], ["bot", "bot"]), "nombres": ("{u} y bot", "Bots {n}"),
+     "iconos": (["J1", "bot"], ["bot", "bot"])},
+]
+
+# Modo historia: capítulos con sus partidos, de novato del barrio a campeón del mundo.
+#   rival / capitan   el equipo contrario y quien habla por él
+#   formato           "2v2" = tú y Bruno (tu compañero bot) contra 2; "1v2" = tú solo contra 2...
+#   dif               lo bueno que es el bot, de 0 (muy fácil) a 1 (difícil). Bruno aprende contigo,
+#                     pero los rivales mejoran más deprisa: él juega con dif x BRUNO
+#                     (en los partidos de 1 contra 2 o 2 contra 3, la dif es más baja: ya cuesta bastante)
+#   goles             el primero en llegar gana; tiempo en segundos (si se acaba, gana quien vaya ganando)
+#   estrellas         (goles que puedes encajar para ★★★, para ★★); con más, ★
+#   extras            porterias = (la tuya, la del rival) respecto al tamaño normal, bola = radio, hielo
+#   antes / despues   el diálogo. Habla: t = tú, b = Bruno, m = el míster Pita, r = el capitán rival,
+#                     n = narrador
+# IMPORTANTE: el progreso guardado usa el orden de los partidos: no los cambies de sitio.
+def _partido(titulo, rival, capitan, formato, dif, goles, tiempo, estrellas, antes, despues, **extras):
+    aliados, rivales = (int(n) for n in formato.split("v"))
+    return dict(titulo=titulo, rival=rival, capitan=capitan, aliados=aliados, rivales=rivales, dif=dif,
+                goles=goles, tiempo=tiempo, tres=estrellas[0], dos=estrellas[1], antes=antes,
+                despues=despues, **extras)
+
+
+HISTORIA = [
+    {"nombre": "El barrio", "equipo": "Los Chapas", "trofeo": "Copa del Barrio",
+     "lema": "Donde empieza todo: un balón, un patio y muchas ganas.", "partidos": [
+        _partido("Primer entrenamiento", "Míster Pita", "Míster Pita", "1v1", 0.0, 2, 120, (0, 1),
+                 [("n", "Primer día en Los Chapas, el equipo del barrio. Tus botas te quedan grandes."),
+                  ("r", "¡Bienvenido! Soy el míster Pita. Muévete con W A S D y chuta con Espacio."),
+                  ("t", "¿Y si fallo?"),
+                  ("r", "Pues lo vuelves a intentar. ¡Métenos dos goles!")],
+                 [("r", "¡Eso ha sido de futbolista de verdad!"),
+                  ("t", "¡He marcado!"),
+                  ("r", "Mañana ven al patio del cole: Los Pelotas quieren jugar contigo.")]),
+        _partido("Partido en el patio", "Los Pelotas", "Toni Pelotas", "1v1", 0.06, 3, 150, (0, 1),
+                 [("n", "Hora del recreo. Todo el colegio se asoma a las ventanas."),
+                  ("r", "¿Tú eres el nuevo? En este patio mando yo."),
+                  ("t", "Pues juguemos, y que mande el balón.")],
+                 [("r", "Vale, vale... juegas mejor que yo."),
+                  ("t", "Ha estado muy igualado."),
+                  ("n", "Desde la banda, un chico con el pelo de punta no te quita ojo.")]),
+        _partido("Un compañero nuevo", "Los Churros FC", "Marga Churros", "2v2", 0.10, 3, 180, (1, 2),
+                 [("b", "¡Hola! Soy Bruno. Te vi en el patio. ¿Jugamos juntos?"),
+                  ("t", "¡Claro! Dos contra dos es más divertido."),
+                  ("r", "Los Churros FC no perdemos nunca... bueno, casi nunca."),
+                  ("b", "¡Pásamela! Bueno, o chuta tú, que yo aún estoy aprendiendo.")],
+                 [("b", "¡Hacemos un equipazo!"),
+                  ("r", "Os invitamos a churros. Os los habéis ganado."),
+                  ("m", "Bruno, desde hoy también eres de Los Chapas.")]),
+        _partido("La final del barrio", "Atlético Charco", "Lucía Charco", "2v2", 0.14, 3, 180, (1, 2),
+                 [("n", "Final de la Copa del Barrio. Las vecinas han colgado pancartas."),
+                  ("r", "El Atlético Charco gana esta copa todos los años."),
+                  ("b", "Este año no. ¿Verdad?"),
+                  ("t", "¡Verdad!")],
+                 [("r", "Os la habéis ganado. ¡Enhorabuena!"),
+                  ("m", "¡Campeones del barrio! Y el colegio ya pregunta por vosotros...")]),
+    ]},
+    {"nombre": "Liga escolar", "equipo": "Los Chapas", "trofeo": "Liga Escolar",
+     "lema": "Colegios de toda la zona y un solo campeón.", "partidos": [
+        _partido("Porterías de bolsillo", "Los Estrechos", "Paco Rendija", "1v1", 0.30, 2, 150, (0, 1),
+                 [("n", "El Colegio Rendija tiene unas porterías diminutas."),
+                  ("r", "Aquí meter un gol es casi imposible. Para ti, claro."),
+                  ("t", "Afinaré la puntería.")],
+                 [("r", "¡Por ese huequito! No me lo creo."),
+                  ("m", "Puntería de relojero. ¡Seguimos!")], porterias=(0.65, 0.65)),
+        _partido("Balón de feria", "Los Globos", "Rita Globo", "1v1", 0.32, 3, 150, (0, 1),
+                 [("r", "En nuestro colegio jugamos con el balón de la feria. ¡Es gigante!"),
+                  ("t", "Así no hay quien falle."),
+                  ("r", "Eso dicen todos... hasta que intentan moverlo.")],
+                 [("r", "Lo has movido como si fuera de papel."),
+                  ("t", "Pesa un montón, ¿eh?")], bola=17),
+        _partido("Tú contra dos", "Los Gemelos Rayo", "Gemelo Rayo", "1v2", 0.10, 2, 150, (1, 2),
+                 [("b", "¡Ay! Me he torcido el tobillo. Hoy no puedo jugar."),
+                  ("r", "¡Ja! Dos contra uno. Esto está hecho."),
+                  ("t", "Ya veremos."),
+                  ("b", "¡Tú puedes! Te animo desde el banquillo.")],
+                 [("r", "Dos contra uno... ¡y nos has ganado!"),
+                  ("b", "¡Lo sabía!")]),
+        _partido("Final escolar", "Colegio Pizarra", "Nico Pizarra", "2v2", 0.36, 3, 180, (1, 2),
+                 [("n", "Final de la Liga Escolar. El gimnasio está a rebosar."),
+                  ("r", "Lo tenemos todo apuntado en la pizarra. Hasta tus regates."),
+                  ("b", "Pues improvisaremos.")],
+                 [("r", "Habrá que borrar la pizarra y empezar de nuevo."),
+                  ("m", "¡Campeones de la Liga Escolar! Un ojeador del club de la ciudad os ha visto.")]),
+    ]},
+    {"nombre": "Torneo de la ciudad", "equipo": "Chapas FC", "trofeo": "Copa de la Ciudad",
+     "lema": "Primer club de verdad y camisetas con número.", "partidos": [
+        _partido("La pelotita", "Los Escurridizos", "Lía Veloz", "1v1", 0.40, 3, 150, (1, 2),
+                 [("m", "Ahora sois el Chapas FC. ¡Estrenamos camisetas!"),
+                  ("r", "Aquí jugamos con una pelotita minúscula. Se escurre por todas partes."),
+                  ("t", "Pues la cazaré.")],
+                 [("r", "Nadie me la había quitado así."),
+                  ("t", "Hay que estar muy atento.")], bola=6),
+        _partido("Campo helado", "Unión Polar", "Iker Escarcha", "2v2", 0.44, 3, 180, (1, 2),
+                 [("n", "Ha helado esta noche. El campo es una pista de patinaje."),
+                  ("b", "¡Uy! ¡Que me caigo!"),
+                  ("r", "Nosotros entrenamos así todo el invierno.")],
+                 [("b", "¡Hemos patinado y hemos ganado!"),
+                  ("r", "Sois de hielo... y de fuego.")], hielo=True),
+        _partido("Tormenta de goles", "Rayo Tormenta", "Dani Trueno", "2v2", 0.50, 6, 240, (3, 4),
+                 [("r", "Porterías enormes. El primero que llegue a 6 goles, gana."),
+                  ("b", "¡Aquí no vale esconderse atrás!"),
+                  ("t", "¡Pues a atacar!")],
+                 [("r", "¡Menudo festival de goles!"),
+                  ("n", "El público no se ha sentado ni un minuto.")], porterias=(1.6, 1.6)),
+        _partido("Final de la ciudad", "Real Farola", "Sara Farola", "2v2", 0.55, 3, 210, (1, 2),
+                 [("n", "Final de la Copa de la Ciudad, en el estadio municipal."),
+                  ("r", "El Real Farola ilumina todos los partidos."),
+                  ("b", "Pues hoy se va a ir la luz.")],
+                 [("r", "Habéis apagado la Farola. ¡Bien jugado!"),
+                  ("m", "¡Campeones de la ciudad! El Campeonato Nacional os espera.")]),
+    ]},
+    {"nombre": "Campeonato nacional", "equipo": "Chapas FC", "trofeo": "Copa Nacional",
+     "lema": "Los mejores clubes del país, en estadios de verdad.", "partidos": [
+        _partido("Estadio de verdad", "Deportivo Faro", "Mar Faro", "2v2", 0.58, 3, 180, (1, 2),
+                 [("n", "Por primera vez jugáis en un estadio con gradas de verdad."),
+                  ("b", "¡Mira cuánta gente!"),
+                  ("r", "No te despistes mirando la grada, novato.")],
+                 [("r", "Ya no eres ningún novato."),
+                  ("t", "¡Gracias!")]),
+        _partido("Solo ante el peligro", "Los Mellizos Trueno", "Mellizo Trueno", "1v2", 0.30, 2, 180, (1, 2),
+                 [("m", "Bruno tiene fiebre y se ha quedado en casa. Hoy juegas tú solo."),
+                  ("r", "¿Uno contra dos? Qué fácil."),
+                  ("t", "Eso me dijeron una vez... y gané.")],
+                 [("r", "¡Corres por tres!"),
+                  ("m", "¡Increíble! Bruno lo ha visto todo por la tele.")]),
+        _partido("El muro", "Atlético Muralla", "Berta Muro", "2v2", 0.65, 2, 180, (0, 1),
+                 [("r", "Nuestra portería es más pequeña y nuestra defensa, de cemento."),
+                  ("b", "Habrá que buscar el hueco."),
+                  ("t", "Siempre hay un hueco.")],
+                 [("r", "Habéis encontrado el hueco..."),
+                  ("m", "¡Estamos en la final nacional!")], porterias=(1.0, 0.75)),
+        _partido("Final nacional", "Real Corona", "Leo Corona", "2v2", 0.72, 3, 210, (1, 2),
+                 [("n", "Final del Campeonato Nacional. Todo el país lo ve por la tele."),
+                  ("r", "El Real Corona lleva diez años sin perder una final."),
+                  ("b", "Siempre hay una primera vez.")],
+                 [("r", "Os merecéis la copa. Enhorabuena."),
+                  ("n", "Esa noche suena el teléfono del míster: ¡la selección os llama a los dos!")]),
+    ]},
+    {"nombre": "La selección", "equipo": "La Selección", "trofeo": "Copa Continental",
+     "lema": "Defiendes los colores de tu país contra todo el continente.", "partidos": [
+        _partido("Primer día con la selección", "Nordlandia", "Olaf Ventisca", "2v2", 0.74, 3, 180, (1, 2),
+                 [("m", "¡Me han nombrado seleccionador! Seguimos juntos los tres."),
+                  ("b", "¡Con la camiseta de la selección!"),
+                  ("r", "En Nordlandia el campo siempre está helado. Bienvenidos.")],
+                 [("r", "Patináis mejor que nosotros."),
+                  ("t", "Hemos practicado mucho.")], hielo=True),
+        _partido("Calor en Dunaria", "Dunaria", "Samira Duna", "2v2", 0.78, 3, 180, (1, 2),
+                 [("n", "Partido en el desierto de Dunaria. Hace un calor tremendo."),
+                  ("r", "Aquí jugamos con un balón grande y pesado."),
+                  ("b", "¡Como el de la feria del cole!")],
+                 [("r", "Nunca nos habían ganado en casa."),
+                  ("m", "Bebed agua, que todavía queda mucho.")], bola=15),
+        _partido("Semifinal continental", "Monteroca", "Hugo Roca", "2v3", 0.62, 2, 210, (1, 2),
+                 [("r", "En Monteroca jugamos tres contra dos. Es la regla de nuestra montaña."),
+                  ("b", "¿Tres? ¡Qué cara más dura!"),
+                  ("t", "Cuanto más difícil, más bonito.")],
+                 [("r", "Tres contra dos, y aun así... ¡chapó!"),
+                  ("m", "¡A la final continental!")]),
+        _partido("Final continental", "Brumaria", "Clara Bruma", "2v2", 0.85, 3, 240, (1, 2),
+                 [("n", "Final de la Copa Continental, bajo una niebla espesa."),
+                  ("r", "Brumaria es la campeona. Nadie nos ve venir."),
+                  ("t", "Nosotros tampoco nos escondemos.")],
+                 [("r", "Sois los nuevos campeones del continente."),
+                  ("n", "¡Y con este título, la selección se clasifica para el Mundial!")]),
+    ]},
+    {"nombre": "El Mundial", "equipo": "La Selección", "trofeo": "Copa del Mundo",
+     "lema": "El torneo más grande del planeta. De novato a leyenda.", "partidos": [
+        _partido("Fase de grupos", "Tropicalia", "Ana Palmera", "2v2", 0.86, 3, 180, (1, 2),
+                 [("n", "Empieza el Mundial. Treinta y dos selecciones y una sola copa."),
+                  ("r", "¡Bienvenidos al Mundial! Aquí se juega con alegría."),
+                  ("b", "Y con muchos nervios...")],
+                 [("r", "¡Qué partidazo! Suerte en lo que viene."),
+                  ("m", "Primer paso dado. Ni uno menos.")]),
+        _partido("Cuartos de final", "Volcania", "Teo Lava", "2v3", 0.72, 2, 210, (1, 2),
+                 [("r", "Volcania sale con tres jugadores. ¡Somos así de valientes!"),
+                  ("b", "¡Otra vez tres!"),
+                  ("t", "Ya sabemos cómo se hace.")],
+                 [("r", "Os habéis comido el volcán."),
+                  ("m", "¡Semifinales del Mundial!")]),
+        _partido("Semifinal mundial", "Glaciaria", "Nora Glaciar", "2v2", 0.94, 2, 210, (0, 1),
+                 [("n", "Semifinal en un estadio de hielo."),
+                  ("r", "Glaciaria nunca ha encajado más de un gol en un Mundial."),
+                  ("b", "Pues hoy encajará dos.")],
+                 [("r", "Dos goles... Os lo habéis ganado."),
+                  ("n", "¡LA SELECCIÓN ESTÁ EN LA FINAL DEL MUNDIAL!")], hielo=True),
+        _partido("La gran final", "Imperia", "Max Invicto", "2v2", 1.0, 3, 240, (1, 2),
+                 [("n", "Final del Mundial. Todo el planeta mira el mismo partido."),
+                  ("r", "Imperia nunca ha perdido un partido. Nunca."),
+                  ("m", "Os conocí en el patio del barrio. Mirad dónde estáis ahora."),
+                  ("b", "Vamos a por ellos, compañero."),
+                  ("t", "¡A por la copa!")],
+                 [("r", "Los invencibles ahora sois vosotros."),
+                  ("b", "¡¡CAMPEONES DEL MUNDO!!"),
+                  ("n", "De novato del barrio a campeón del mundo. ¡Has completado la historia!")]),
+    ]},
+]
+RETOS = []                       # la misma lista, plana: el partido número "gi"
+for _ci, _cap in enumerate(HISTORIA):
+    for _pi, _p in enumerate(_cap["partidos"]):
+        _p.update(gi=len(RETOS), cap=_ci, num=_pi + 1)
+        RETOS.append(_p)
+
+# quién habla en los diálogos (nombre, colores de su ficha, letras); al rival se le pone su nombre
+HABLA = {"t": (None, EQUIPO[0], "TÚ"), "b": ("Bruno", EQUIPO[0], "B"),
+         "m": ("Míster Pita", ("#f2a33a", "#8a5a10"), "M"), "r": (None, EQUIPO[1], "")}
+
+
+AYUDA = [
+    "Mete el balón en la portería rival. Gana quien marque más goles.",
+    "",
+    "Jugador 1:   mover con  W A S D   ·   chutar con  ESPACIO  (o Mayús izquierda)",
+    "Jugador 2:   mover con las  FLECHAS   ·   chutar con  ENTER  (o Control derecho)",
+    "Si juegas tú solo puedes usar cualquiera de las dos formas.",
+    "",
+    "Para chutar, pulsa la tecla cuando toques el balón (vale pulsar justo antes:",
+    "verás un aro blanco un momento). Cada pulsación es un solo chut.",
+    "¡No la dejes pulsada! Te pones pesado y cada vez vas más lento. Suéltala y se te pasa.",
+    "",
+    "Si hay empate al acabar el tiempo, el siguiente gol gana (¡gol de oro!).",
+    "Si el balón se queda atascado contra la banda, el árbitro lo saca hacia dentro.",
+    "Esc o P: pausa.",
+]
+
+MAPA_J1 = {"izq": ("a",), "der": ("d",), "arriba": ("w",), "abajo": ("s",),
+           "patada": ("space", "shift_l")}
+MAPA_J2 = {"izq": ("left",), "der": ("right",), "arriba": ("up",), "abajo": ("down",),
+           "patada": ("return", "kp_enter", "control_r", "kp_0", "shift_r")}
+
+CARPETA = os.path.dirname(os.path.abspath(__file__))
+CARPETA_PARTIDAS = os.path.join(CARPETA, "partidas")
+
+
+# ============================================================== UTILIDADES
+def limitar(v, a, b):
+    return max(a, min(b, v))
+
+
+def mezclar(c1, c2, t):
+    """Color entre c1 y c2 (t de 0 a 1). Los colores son '#rrggbb'."""
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def formato_tiempo(seg):
+    m, s = divmod(max(0, int(seg)), 60)
+    return f"{m}:{s:02d}"
+
+
+def estrellas_texto(n):
+    return "★" * n + "☆" * (3 - n)
+
+
+def params_bot(dif):
+    """Cómo juega un bot con dificultad dif (de 0 a 1): mezcla las filas de BOT."""
+    dif = limitar(dif, 0.0, 1.0)
+    a, b, t = (BOT[0], BOT[1], dif * 2) if dif < 0.5 else (BOT[1], BOT[2], (dif - 0.5) * 2)
+    par = {k: a[k] * (1 - t) + b[k] * t for k in ("vel", "error", "pred", "cos")}
+    par["reaccion"] = round(a["reaccion"] * (1 - t) + b["reaccion"] * t)
+    par["defiende"] = dif >= DIF_DEFIENDE
+    return par
+
+
+def puntos_dif(dif):
+    """La dificultad en bolitas: ●●○○○."""
+    n = max(1, min(5, round(dif * 4) + 1))
+    return "●" * n + "○" * (5 - n)
+
+
+def rarezas(r):
+    """Lo que tiene de especial un partido de la historia (lista de textos cortos)."""
+    extras = []
+    mia, suya = r.get("porterias", (1.0, 1.0))
+    if mia == suya and suya < 1:
+        extras.append("porterías diminutas")
+    elif mia == suya and suya > 1:
+        extras.append("porterías enormes")
+    elif suya < mia:
+        extras.append("portería rival pequeña")
+    if r.get("bola", R_BOLA) > R_BOLA:
+        extras.append("balón gigante")
+    if r.get("bola", R_BOLA) < R_BOLA:
+        extras.append("balón minúsculo")
+    if r.get("hielo"):
+        extras.append("campo de hielo")
+    return extras
+
+
+def texto_reglas(r):
+    """Las reglas de un partido de la historia, en frases cortas."""
+    a, b = r["aliados"], r["rivales"]
+    lineas = [f"{a} contra {b}  (" + ("tú solo" if a == 1 else "tú y Bruno, tu compañero bot") + ")"]
+    lineas.append(f"Gana el primero que llegue a {r['goles']} goles, o quien vaya ganando a los "
+                  f"{formato_tiempo(r['tiempo'])}")
+    lineas.append(f"Dificultad: {puntos_dif(r['dif'])}  ·  si hay empate, gol de oro")
+    extras = rarezas(r)
+    if extras:
+        lineas.append("Ojo: " + ", ".join(extras))
+    lineas.append("★ ganar   ★★ y encajar " + (f"{r['dos']} gol" if r["dos"] == 1 else f"{r['dos']} goles")
+                  + " o menos   ★★★ y encajar " + ("ninguno" if r["tres"] == 0 else
+                                                  f"{r['tres']} o menos"))
+    return lineas
+
+
+# ---------------------------------------------------------------- guardado por usuario
+def leer_usuario():
+    """Lee --usuario NOMBRE de la línea de órdenes (si no llega, 'invitado')."""
+    args = sys.argv[1:]
+    nombre = ""
+    for i, a in enumerate(args):
+        if a == "--usuario" and i + 1 < len(args):
+            nombre = args[i + 1]
+        elif a.startswith("--usuario="):
+            nombre = a.split("=", 1)[1]
+    return nombre.strip() or "invitado"
+
+
+def ruta_partida(usuario):
+    limpio = "".join(c if (c.isalnum() or c in "_-") else "_" for c in usuario)[:40]
+    return os.path.join(CARPETA_PARTIDAS, (limpio or "invitado") + ".json")
+
+
+def stats_nuevas():
+    return {"partidas": 0, "ganadas": 0, "perdidas": 0, "empates": 0, "gf": 0, "gc": 0}
+
+
+def datos_nuevos():
+    # historia: estrellas de cada partido y "abiertos" = partidos abiertos sin jugar
+    # (vienen de la primera versión del juego, que tenía 12 retos sueltos)
+    return {"version": 2, "nivel": 1, "duracion": 1,
+            "rapida": {m["clave"]: stats_nuevas() for m in MODOS},
+            "historia": {"estrellas": [0] * len(RETOS), "abiertos": 0}}
+
+
+def entero(v):
+    return v if type(v) is int and v >= 0 else 0
+
+
+def dic(v):
+    return v if isinstance(v, dict) else {}
+
+
+def limpiar_datos(leido):
+    """Mezcla lo leído con los valores por defecto, sin fiarse de lo que haya en el archivo."""
+    datos = datos_nuevos()
+    leido = dic(leido)
+    if type(leido.get("nivel")) is int and 0 <= leido["nivel"] < len(NIVELES):
+        datos["nivel"] = leido["nivel"]
+    if type(leido.get("duracion")) is int and 0 <= leido["duracion"] < len(TIEMPOS):
+        datos["duracion"] = leido["duracion"]
+    for m in MODOS:
+        e = dic(dic(leido.get("rapida")).get(m["clave"]))
+        datos["rapida"][m["clave"]] = {k: entero(e.get(k)) for k in stats_nuevas()}
+    h = dic(leido.get("historia"))
+    lista = h.get("estrellas")
+    lista = lista if isinstance(lista, list) else []
+    if entero(leido.get("version")) < 2:
+        # guardado de la primera versión (12 retos): no se mezclan sus estrellas con los partidos
+        # nuevos, pero se abren tantos partidos como valían los retos que ganaste (cada uno, 2)
+        ganados = sum(1 for v in lista if type(v) is int and v > 0)
+        datos["historia"]["abiertos"] = min(len(RETOS) - 1, ganados * 2)
+        return datos
+    datos["historia"]["estrellas"] = [
+        lista[i] if i < len(lista) and type(lista[i]) is int and 0 <= lista[i] <= 3 else 0
+        for i in range(len(RETOS))]
+    datos["historia"]["abiertos"] = min(len(RETOS) - 1, entero(h.get("abiertos")))
+    return datos
+
+
+def leer_json(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            leido = json.load(f)
+        return leido if isinstance(leido, dict) else {}
+    except (OSError, ValueError):
+        return {}                       # la primera vez no hay archivo
+
+
+def cargar_datos(ruta):
+    return limpiar_datos(leer_json(ruta).get("futbol"))
+
+
+def guardar_datos(ruta, datos):
+    """Guarda sin romper nada: escribe en .tmp y luego lo cambia de golpe (os.replace).
+    Respeta lo que otros juegos hayan guardado en el mismo archivo."""
+    try:
+        todo = leer_json(ruta)
+        todo["futbol"] = datos
+        os.makedirs(CARPETA_PARTIDAS, exist_ok=True)
+        tmp = ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(todo, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, ruta)
+        return True
+    except (OSError, TypeError, ValueError) as e:
+        print(f"No he podido guardar la partida: {e}")
+        return False
+
+
+# ============================================================== LÓGICA (sin dibujar nada)
+class Cuerpo:
+    """Un círculo que se mueve: el balón o un jugador. im = masa inversa (0 = no se mueve)."""
+
+    def __init__(self, x, y, r, masa):
+        self.x, self.y = float(x), float(y)
+        self.vx = self.vy = 0.0
+        self.r = r
+        self.im = 1.0 / masa
+
+
+class Jugador(Cuerpo):
+    def __init__(self, equipo, control, dif):
+        super().__init__(CX, CY, R_JUG, MASA_JUG)
+        self.equipo = equipo            # 0 = rojo (ataca hacia la derecha), 1 = azul
+        self.control = control          # "j1", "j2" o "bot"
+        self.dif = dif                  # si es un bot: lo bueno que es (de 0 a 1)
+        self.dx = self.dy = 0.0         # hacia dónde quiere ir (de -1 a 1)
+        self.patada = False             # ¿tiene pulsada la tecla de chutar?
+        self.antes = False              # ¿la tenía pulsada en el paso anterior?
+        self.ventana = 0                # pasos que le quedan a la última pulsación para chutar
+        self.bloqueada = False          # ya ha chutado con esta pulsación
+        self.carga = 0                  # pasos seguidos con la tecla de chutar pulsada
+        self.peso = 0.0                 # lo pesado que está por dejarla pulsada (de 0 a 1)
+        self.flash = 0                  # pasos que dura el destello del chut
+
+
+class Partido:
+    """El campo, el balón, los jugadores, las reglas y el reloj."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.nombres = list(cfg["nombres"])
+        self.dif = cfg.get("dif", 0.5)
+        self.meta = cfg.get("goles")                        # goles para ganar (None = solo tiempo)
+        self.restante = cfg["tiempo"] * FPS if cfg.get("tiempo") else None
+        self.altos = [ALTO_PORTERIA * f for f in cfg.get("porterias", (1.0, 1.0))]
+        hielo = cfg.get("hielo", False)
+        self.acel = ACEL_HIELO if hielo else ACEL
+        self.amort_jug = AMORT_HIELO if hielo else AMORT_JUG
+        self.amort_bola = AMORT_BOLA_HIELO if hielo else AMORT_BOLA
+        radio = cfg.get("bola", R_BOLA)
+        self.bola = Cuerpo(CX, CY, radio, radio / R_BOLA)
+        self.fuerza_patada = FUERZA_PATADA / math.sqrt(radio / R_BOLA)
+        self.jugadores = []
+        for eq, controles in enumerate(cfg["equipos"]):
+            for c in controles:
+                dif = cfg.get("dif_aliado", self.dif) if (c == "bot" and eq == 0) else self.dif
+                self.jugadores.append(Jugador(eq, c, dif))
+        self.cuerpos = self.jugadores + [self.bola]
+        self.bots = [Bot(self, j) for j in self.jugadores if j.control == "bot"]
+        self.construir_paredes()
+        self.marcador = [0, 0]
+        self.oro = False
+        self.t_oro = 0
+        self.ganador = None             # 0, 1 o None (empate) cuando acaba
+        self.ultimo = 0                 # quién marcó el último gol
+        self.decidido = False
+        self.espera = 0
+        self.eventos = []
+        self.saca = random.choice((0, 1))
+        self.nuevo_saque()
+
+    # ---------------------------------------------------------- el campo
+    def construir_paredes(self):
+        """Paredes como segmentos (ax, ay, bx, by): bandas, esquinas en diagonal y redes. Y los 4 postes."""
+        hi, hd, k = self.altos[0] / 2, self.altos[1] / 2, CHAFLAN
+        self.paredes = [
+            (X0 + k, Y0, X1 - k, Y0), (X0 + k, Y1, X1 - k, Y1),                     # bandas
+            (X0, Y0 + k, X0, CY - hi), (X0, CY + hi, X0, Y1 - k),                   # fondos
+            (X1, Y0 + k, X1, CY - hd), (X1, CY + hd, X1, Y1 - k),
+            (X0, Y0 + k, X0 + k, Y0), (X1 - k, Y0, X1, Y0 + k),                     # esquinas
+            (X0, Y1 - k, X0 + k, Y1), (X1 - k, Y1, X1, Y1 - k),
+            (X0 - PROF_RED, CY - hi, X0, CY - hi), (X0 - PROF_RED, CY + hi, X0, CY + hi),     # redes
+            (X0 - PROF_RED, CY - hi, X0 - PROF_RED, CY + hi),
+            (X1, CY - hd, X1 + PROF_RED, CY - hd), (X1, CY + hd, X1 + PROF_RED, CY + hd),
+            (X1 + PROF_RED, CY - hd, X1 + PROF_RED, CY + hd)]
+        self.postes = [(X0, CY - hi), (X0, CY + hi), (X1, CY - hd), (X1, CY + hd)]
+
+    def posicion_saque(self, j):
+        mismos = [o for o in self.jugadores if o.equipo == j.equipo]
+        tabla = FORMACION[min(len(mismos), 3)]
+        dx, dy = tabla[min(mismos.index(j), len(tabla) - 1)]
+        return (CX - dx if j.equipo == 0 else CX + dx), CY + dy
+
+    def nuevo_saque(self):
+        """Todos a su sitio, el balón en el centro y cuenta atrás."""
+        for j in self.jugadores:
+            j.x, j.y = self.posicion_saque(j)
+            j.vx = j.vy = j.dx = j.dy = 0.0
+            j.patada = j.antes = j.bloqueada = False
+            j.ventana = j.carga = 0
+            j.peso = 0.0
+        for b in self.bots:
+            b.espera = 0
+        self.bola.x, self.bola.y = CX, CY
+        self.bola.vx = self.bola.vy = 0.0
+        self.estado = "cuenta"
+        self.cuenta = FRAMES_CUENTA
+        self.saque = False
+        self.t_saque = 0
+        self.ancla = (CX, CY)           # dónde estaba el balón cuando empezó a atascarse
+        self.t_atasco = 0               # pasos que lleva atascado
+
+    # ---------------------------------------------------------- un paso de 1/60 s
+    def paso(self):
+        self.eventos = []
+        if self.estado == "fin":
+            return
+        if self.estado == "cuenta":
+            self.cuenta -= 1
+            if self.cuenta <= 0:
+                self.estado = "juego"
+                self.saque, self.t_saque = True, 0
+                self.eventos.append(("silbato",))
+            return
+        juego = self.estado == "juego"
+        if juego:
+            for b in self.bots:
+                b.mandar()
+        self.acelerar(juego)
+        if juego:
+            self.patear()
+        for _ in range(SUBPASOS):
+            self.mover(1.0 / SUBPASOS)
+        self.frenar()
+        if juego:
+            self.vigilar_saque()
+            self.vigilar_atasco()
+            self.comprobar_gol()
+            self.contar_tiempo()
+        else:
+            self.espera -= 1
+            if self.espera <= 0:
+                if self.decidido:
+                    self.terminar(self.ultimo)
+                else:
+                    self.nuevo_saque()
+
+    def acelerar(self, juego):
+        for j in self.jugadores:
+            dx, dy = (j.dx, j.dy) if juego else (0.0, 0.0)
+            m = math.hypot(dx, dy)
+            if m > 1.0:
+                dx, dy = dx / m, dy / m
+            a = self.acel * (1 - FRENO_PESO * j.peso)       # cuanto más pesado, más lento
+            j.vx += dx * a
+            j.vy += dy * a
+
+    def patear(self):
+        """Se chuta al PULSAR la tecla, si tocas el balón entonces o un poquito después.
+        Dejarla pulsada no vuelve a chutar: solo te pone pesado (ver pesar)."""
+        b = self.bola
+        for j in self.jugadores:
+            j.flash = max(0, j.flash - 1)
+            if j.patada and not j.antes:                # pulsación nueva
+                j.ventana = VENTANA_PATADA
+            if not j.patada:
+                j.bloqueada = False
+            j.antes = j.patada
+            self.pesar(j)
+            if j.ventana <= 0:
+                continue
+            j.ventana -= 1
+            dx, dy = b.x - j.x, b.y - j.y
+            d = math.hypot(dx, dy)
+            if 0 < d <= j.r + b.r + MARGEN_PATADA:
+                b.vx += dx / d * self.fuerza_patada
+                b.vy += dy / d * self.fuerza_patada
+                j.ventana = 0
+                j.bloqueada = True
+                j.flash = 8
+                self.eventos.append(("patada", j.x + dx / d * j.r, j.y + dy / d * j.r))
+
+    def pesar(self, j):
+        """Con la tecla de chutar pulsada mucho rato, el peso sube; al soltarla, baja poco a poco."""
+        if j.patada:
+            j.carga += 1
+            j.peso = max(j.peso, limitar((j.carga - GRACIA_PESO) / CARGA_PESO, 0.0, 1.0))
+        else:
+            j.carga = 0
+            j.peso = max(0.0, j.peso - ALIVIO_PESO)
+
+    def frenar(self):
+        for j in self.jugadores:
+            j.vx *= self.amort_jug
+            j.vy *= self.amort_jug
+        b = self.bola
+        b.vx *= self.amort_bola
+        b.vy *= self.amort_bola
+        if abs(b.vx) < 0.004 and abs(b.vy) < 0.004:
+            b.vx = b.vy = 0.0
+
+    # ---------------------------------------------------------- física
+    def mover(self, dt):
+        for c in self.cuerpos:
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+        js = self.jugadores
+        for i, a in enumerate(js):
+            for o in js[i + 1:]:
+                self.chocar(a, o, E_JUG_JUG)
+            self.chocar(a, self.bola, E_BOLA_JUG)
+        for c in self.cuerpos:
+            e = E_BOLA_PARED if c is self.bola else E_JUG_PARED
+            self.contra_paredes(c, e)
+            self.contra_postes(c, e)
+            c.x = limitar(c.x, X0 - PROF_RED + c.r, X1 + PROF_RED - c.r)     # por si acaso
+            c.y = limitar(c.y, Y0 + c.r, Y1 - c.r)
+
+    def chocar(self, a, b, e):
+        """Choque de dos círculos: se separan y se reparten la velocidad según su masa."""
+        dx, dy = b.x - a.x, b.y - a.y
+        rr = a.r + b.r
+        d2 = dx * dx + dy * dy
+        if d2 >= rr * rr:
+            return
+        d = math.sqrt(d2)
+        nx, ny = (dx / d, dy / d) if d > 1e-6 else (1.0, 0.0)
+        tot = a.im + b.im
+        sobra = rr - d
+        a.x -= nx * sobra * a.im / tot
+        a.y -= ny * sobra * a.im / tot
+        b.x += nx * sobra * b.im / tot
+        b.y += ny * sobra * b.im / tot
+        rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
+        if rv < 0:
+            j = -(1 + e) * rv / tot
+            a.vx -= j * a.im * nx
+            a.vy -= j * a.im * ny
+            b.vx += j * b.im * nx
+            b.vy += j * b.im * ny
+
+    def contra_paredes(self, c, e):
+        for ax, ay, bx, by in self.paredes:
+            sx, sy = bx - ax, by - ay
+            t = limitar(((c.x - ax) * sx + (c.y - ay) * sy) / (sx * sx + sy * sy), 0.0, 1.0)
+            dx, dy = c.x - (ax + sx * t), c.y - (ay + sy * t)        # desde el punto más cercano de la pared
+            d2 = dx * dx + dy * dy
+            if d2 >= c.r * c.r:
+                continue
+            d = math.sqrt(d2)
+            if d > 1e-6:
+                nx, ny = dx / d, dy / d
+            else:                               # justo encima de la pared: se queda del lado de donde venía
+                largo = math.hypot(sx, sy)
+                nx, ny = -sy / largo, sx / largo
+                if c.vx * nx + c.vy * ny > 0:
+                    nx, ny = -nx, -ny
+            c.x += nx * (c.r - d)
+            c.y += ny * (c.r - d)
+            vn = c.vx * nx + c.vy * ny
+            if vn < 0:
+                c.vx -= (1 + e) * vn * nx
+                c.vy -= (1 + e) * vn * ny
+
+    def contra_postes(self, c, e):
+        for px, py in self.postes:
+            dx, dy = c.x - px, c.y - py
+            rr = c.r + R_POSTE
+            d2 = dx * dx + dy * dy
+            if d2 >= rr * rr:
+                continue
+            d = math.sqrt(d2)
+            nx, ny = (dx / d, dy / d) if d > 1e-6 else (0.0, 1.0)
+            c.x += nx * (rr - d)
+            c.y += ny * (rr - d)
+            vn = c.vx * nx + c.vy * ny
+            if vn < 0:
+                c.vx -= (1 + e) * vn * nx
+                c.vy -= (1 + e) * vn * ny
+
+    # ---------------------------------------------------------- reglas
+    def vigilar_saque(self):
+        """En el saque, cada equipo en su mitad y el rival fuera del círculo central."""
+        if not self.saque:
+            return
+        self.t_saque += 1
+        b = self.bola
+        if (math.hypot(b.x - CX, b.y - CY) > 1.0 or math.hypot(b.vx, b.vy) > 0.05
+                or self.t_saque > FRAMES_SAQUE_MAX):
+            self.saque = False
+            return
+        for j in self.jugadores:
+            if j.equipo == 0 and j.x > CX - j.r:
+                j.x, j.vx = CX - j.r, min(j.vx, 0.0)
+            elif j.equipo == 1 and j.x < CX + j.r:
+                j.x, j.vx = CX + j.r, max(j.vx, 0.0)
+            if j.equipo != self.saca:
+                dx, dy = j.x - CX, j.y - CY
+                d, lim = math.hypot(dx, dy), R_CENTRO + j.r
+                if d < lim:
+                    nx, ny = (dx / d, dy / d) if d > 1e-6 else ((-1.0 if j.equipo == 0 else 1.0), 0.0)
+                    j.x, j.y = CX + nx * lim, CY + ny * lim
+
+    def junto_a_banda(self):
+        b = self.bola
+        return min(b.x - X0, X1 - b.x, b.y - Y0, Y1 - b.y) < BANDA_ATASCO
+
+    def vigilar_atasco(self):
+        """Cuenta cuánto lleva el balón sin salir de un sitio pegado a la banda."""
+        b = self.bola
+        lejos = math.hypot(b.x - self.ancla[0], b.y - self.ancla[1]) > RADIO_ATASCO
+        if self.saque or lejos or not self.junto_a_banda():
+            self.ancla, self.t_atasco = (b.x, b.y), 0
+            return
+        self.t_atasco += 1
+        if self.t_atasco >= FRAMES_ATASCO:
+            self.sacar_atasco()
+
+    def sacar_atasco(self):
+        """El árbitro pita: pone el balón parado hacia el centro y aparta a los que estaban encima."""
+        b = self.bola
+        dx, dy = CX - b.x, CY - b.y
+        d = math.hypot(dx, dy) or 1.0
+        b.x = limitar(b.x + dx / d * SACAR_ATASCO, X0 + b.r, X1 - b.r)
+        b.y = limitar(b.y + dy / d * SACAR_ATASCO, Y0 + b.r, Y1 - b.r)
+        b.vx = b.vy = 0.0
+        for j in self.jugadores:
+            ex, ey = j.x - b.x, j.y - b.y
+            e, lim = math.hypot(ex, ey), j.r + b.r + 45
+            if e < lim:
+                nx, ny = (ex / e, ey / e) if e > 1e-6 else (-dx / d, -dy / d)
+                j.x = limitar(b.x + nx * lim, X0 + j.r, X1 - j.r)
+                j.y = limitar(b.y + ny * lim, Y0 + j.r, Y1 - j.r)
+                j.vx = j.vy = 0.0
+        self.ancla, self.t_atasco = (b.x, b.y), 0
+        self.eventos.append(("atasco", b.x, b.y))
+
+    def comprobar_gol(self):
+        b = self.bola
+        if b.x + b.r < X0:
+            self.marcar(1)
+        elif b.x - b.r > X1:
+            self.marcar(0)
+
+    def marcar(self, eq):
+        self.marcador[eq] += 1
+        self.ultimo = eq
+        self.saca = 1 - eq
+        self.estado = "gol"
+        self.espera = FRAMES_GOL
+        self.decidido = self.oro or (self.meta is not None and self.marcador[eq] >= self.meta)
+        for j in self.jugadores:
+            j.dx = j.dy = 0.0
+            j.patada = False
+        self.eventos.append(("gol", eq))
+
+    def contar_tiempo(self):
+        if self.oro:
+            self.t_oro += 1
+            if self.t_oro >= ORO_MAX * FPS:
+                self.terminar(None)
+        elif self.restante is not None:
+            self.restante -= 1
+            if self.restante <= 0:
+                m = self.marcador
+                if m[0] != m[1]:
+                    self.terminar(0 if m[0] > m[1] else 1)
+                else:
+                    self.oro = True
+                    self.eventos.append(("oro",))
+
+    def terminar(self, ganador):
+        self.estado = "fin"
+        self.ganador = ganador
+        self.eventos.append(("fin",))
+
+    def segundos(self):
+        return math.ceil(self.restante / FPS) if self.restante is not None else 0
+
+
+class Bot:
+    """El jugador de la máquina. Cada pocos pasos decide a dónde ir y chuta si le conviene."""
+
+    def __init__(self, partido, jugador):
+        self.p, self.j = partido, jugador
+        self.par = params_bot(jugador.dif)
+        self.espera = random.randint(0, self.par["reaccion"])
+        self.obj = (jugador.x, jugador.y)       # el punto al que va
+        self.u = (1.0 if jugador.equipo == 0 else -1.0, 0.0)    # hacia dónde quiere mandar el balón
+        self.lado = random.choice((-1, 1))
+        self.pausa_patada = 0                   # pasos que esperará antes de volver a chutar
+        self.retirada = 0                       # pasos que se aparta de un balón atascado
+
+    def mandar(self):
+        """Deja puestas en el jugador sus 'teclas': hacia dónde va y si chuta."""
+        j = self.j
+        self.espera -= 1
+        if self.espera <= 0:
+            self.espera = self.par["reaccion"]
+            self.pensar()
+        if self.retirada > 0:
+            self.retirada -= 1
+            self.apartarse()
+        dx, dy = self.obj[0] - j.x, self.obj[1] - j.y
+        d = math.hypot(dx, dy)
+        if d < 2:
+            j.dx = j.dy = 0.0
+        else:
+            f = self.par["vel"] * min(1.0, d / 14)
+            j.dx, j.dy = dx / d * f, dy / d * f
+        quiere = self.quiere_chutar() and self.retirada == 0
+        if j.bloqueada:                         # acaba de chutar: suelta la tecla un momento
+            self.pausa_patada = 10
+        if self.pausa_patada > 0:
+            self.pausa_patada -= 1
+            quiere = False
+        j.patada = quiere
+
+    def pensar(self):
+        p, j, b = self.p, self.j, self.p.bola
+        sentido = 1 if j.equipo == 0 else -1                    # hacia dónde ataca (en x)
+        gx_rival, gx_propia = (X1, X0) if j.equipo == 0 else (X0, X1)
+        alto_rival, alto_propio = p.altos[1 - j.equipo], p.altos[j.equipo]
+        self.u = (float(sentido), 0.0)
+        if p.saque and j.equipo != p.saca:                      # espera a que el rival saque
+            self.obj = p.posicion_saque(j)
+            return
+        d = math.hypot(b.x - j.x, b.y - j.y)
+        if self.retirada > 0:
+            return
+        if p.t_atasco > ATASCO_BOT and d < 110:                 # balón atascado junto a la banda
+            rival_cerca = any(o.equipo != j.equipo and math.hypot(o.x - b.x, o.y - b.y) < 60 for o in p.jugadores)
+            if rival_cerca and random.random() < 0.3:
+                self.retirada = random.randint(35, 60)          # me aparto para que salga
+            else:
+                self.cargar(b.x, b.y)                           # sin dar vueltas: directo a por él
+            return
+        if self.par["defiende"]:
+            punto = self.punto_parada(sentido, gx_propia, alto_propio)
+            if punto and d > 40:
+                self.obj = punto
+                return
+        # dónde estará el balón dentro de un momento
+        t = min(30.0, d / 2.5) * self.par["pred"]
+        k = (1 - p.amort_bola ** t) / (1 - p.amort_bola)
+        bx = limitar(b.x + b.vx * k, X0 + b.r, X1 - b.r)
+        by = limitar(b.y + b.vy * k, Y0 + b.r, Y1 - b.r)
+        equipo = [o for o in p.jugadores if o.equipo == j.equipo]
+        cercano = min(equipo, key=lambda o: (o.x - b.x) ** 2 + (o.y - b.y) ** 2)
+        if cercano is j or d < 60:
+            self.atacar(bx, by, gx_rival, alto_rival)
+        else:
+            otros = [o for o in equipo if o is not cercano]
+            self.apoyar(sentido, gx_propia, alto_propio, otros.index(j))
+
+    def punto_parada(self, sentido, gx_propia, alto):
+        """Si el balón va hacia mi portería, el punto donde me pongo en su camino (o None)."""
+        b, j = self.p.bola, self.j
+        if b.vx * sentido > -1.5:
+            return None
+        xi = gx_propia + sentido * (j.r + 18)
+        t = (xi - b.x) / b.vx
+        if not 0 < t < 100:
+            return None
+        yi = b.y + b.vy * t
+        if abs(yi - CY) > alto / 2 + 40:
+            return None
+        return xi, limitar(yi, CY - alto / 2 + 8, CY + alto / 2 - 8)
+
+    def atacar(self, bx, by, gx_rival, alto):
+        """Ir a por el balón por detrás (viendo la portería rival) para chutarlo hacia ella."""
+        p, j, b = self.p, self.j, self.p.bola
+        rivales = [o for o in p.jugadores if o.equipo != j.equipo]
+        cerca = min(rivales, key=lambda o: abs(o.x - gx_rival))
+        lado = -1 if cerca.y > CY else 1                        # tira al lado que deja libre el portero
+        if self.par["error"] > 0.2:
+            lado = self.lado                                    # los novatos ni miran
+        ay = CY + lado * alto * 0.28 + random.gauss(0, self.par["error"] * 100)
+        ux, uy = self.sin_paredes(bx, by, gx_rival - bx, ay - by, alto)
+        self.u = (ux, uy)
+        vx, vy = j.x - bx, j.y - by
+        atras = -(vx * ux + vy * uy)                            # > 0: estoy detrás del balón
+        lateral = vx * uy - vy * ux
+        sep = j.r + b.r
+        if atras > 4 and abs(lateral) < sep * 1.3:
+            self.obj = (bx + ux * 12, by + uy * 12)             # en línea: a por él
+        elif atras > 4:
+            self.obj = (bx - ux * (sep + 16), by - uy * (sep + 16))     # detrás pero torcido: me alineo
+        else:                                                   # delante o al lado: rodeo el balón
+            nx, ny = -uy, ux
+            s = 1 if (vx * nx + vy * ny) >= 0 else -1
+            c = sep + 30
+            self.obj = (bx + nx * s * c - ux * c * 0.7, by + ny * s * c - uy * c * 0.7)
+        libre = (limitar(self.obj[0], X0 + j.r, X1 - j.r), limitar(self.obj[1], Y0 + j.r, Y1 - j.r))
+        if math.hypot(libre[0] - self.obj[0], libre[1] - self.obj[1]) > 14:
+            self.cargar(bx, by)             # balón en una esquina (o atascado): a por él, sea como sea
+        else:
+            self.obj = libre
+
+    def sin_paredes(self, bx, by, ux, uy, alto):
+        """Dirección de tiro (unitaria). Si el balón está pegado a una banda no se puede uno poner
+        detrás de él mirando hacia dentro: entonces se le pega a lo largo de la banda."""
+        j, b = self.j, self.p.bola
+        sentido = 1 if j.equipo == 0 else -1
+        largo = j.r + b.r + 16                                  # a qué distancia detrás me coloco
+        n = math.hypot(ux, uy) or 1.0
+        ux, uy = ux / n, uy / n
+        paredes = [(0, 1, by - Y0), (0, -1, Y1 - by)]
+        if abs(by - CY) > alto / 2:                             # (por la boca de la portería sí se puede)
+            paredes += [(1, 0, bx - X0), (-1, 0, X1 - bx)]
+        for nx, ny, dist in paredes:
+            dot = ux * nx + uy * ny                             # > 0: quiero mandarlo hacia dentro
+            tope = max(0.0, (dist - 4) / largo)
+            if dot > tope:
+                ux -= nx * (dot - tope)
+                uy -= ny * (dot - tope)
+                m = math.hypot(ux, uy)
+                if m < 0.15:                                    # justo de cara a la banda: a lo largo
+                    ux, uy = (float(sentido), 0.0) if nx == 0 else (0.0, -1.0 if by > CY else 1.0)
+                else:
+                    ux, uy = ux / m, uy / m
+        return ux, uy
+
+    def apartarse(self):
+        """Se echa atrás, hacia el centro del campo, dejando sitio al balón."""
+        b = self.p.bola
+        dx, dy = CX - b.x, CY - b.y
+        d = math.hypot(dx, dy) or 1.0
+        self.obj = (b.x + dx / d * 90, b.y + dy / d * 90)
+
+    def cargar(self, bx, by):
+        """Ir directo al balón y chutarlo desde donde llegue (para desatascar esquinas)."""
+        j = self.j
+        self.obj = (bx, by)
+        d = math.hypot(bx - j.x, by - j.y) or 1.0
+        self.u = ((bx - j.x) / d, (by - j.y) / d)
+
+    def apoyar(self, sentido, gx_propia, alto, k):
+        """El primero que no va a por el balón se queda entre el balón y su portería;
+        si hay otro más (equipos de 3), espera un poco por detrás del balón, por el otro lado."""
+        b = self.p.bola
+        if k == 0:
+            x = gx_propia + sentido * limitar(abs(b.x - gx_propia) * 0.45, 70, 200)
+            lim = alto / 2 + 40
+            y = limitar(CY + (b.y - CY) * 0.5, CY - lim, CY + lim)
+        else:
+            x = limitar(b.x - sentido * 130, X0 + 40, X1 - 40)
+            y = limitar(CY + (CY - b.y) * 0.6, Y0 + 40, Y1 - 40)
+        self.obj = (x, y)
+        self.u = (float(sentido), 0.0)
+
+    def quiere_chutar(self):
+        p, j, b = self.p, self.j, self.p.bola
+        if p.estado != "juego":
+            return False
+        dx, dy = b.x - j.x, b.y - j.y
+        d = math.hypot(dx, dy)
+        if d == 0 or d > j.r + b.r + MARGEN_PATADA - 1:
+            return False
+        ux, uy = self.u
+        if (dx * ux + dy * uy) / d > self.par["cos"]:
+            return True
+        sentido = 1 if j.equipo == 0 else -1
+        gx_propia = X0 if j.equipo == 0 else X1
+        return abs(b.x - gx_propia) < 170 and dx * sentido > 0      # despejar si hay peligro
+
+
+# ============================================================== EL JUEGO (ventana y dibujo)
+class Juego:
+    def __init__(self, usuario):
+        self.usuario = usuario
+        self.ruta = ruta_partida(usuario)
+        self.datos = cargar_datos(self.ruta)
+
+        self.root = tk.Tk()
+        self.root.title("Fútbol 2D")
+        self.root.resizable(False, False)
+        self.canvas = tk.Canvas(self.root, width=ANCHO, height=ALTO, bg=FUERA, highlightthickness=0)
+        self.canvas.pack()
+
+        self.estado = "menu"        # menu, rapida, mapa, dialogo, intro, ayuda, partido, pausa, fin
+        self.modo = "rapida"        # rapida o historia
+        self.clave = MODOS[0]["clave"]
+        self.nreto = 0              # partido de la historia que se juega (su número en RETOS)
+        self.cap = 0                # capítulo que se ve en la pantalla de la historia
+        self.dialogo = None         # {"lineas", "i", "fin", "t"} mientras se lee un diálogo
+        self.partido = None
+        self.botones = []           # (x0, y0, x1, y1, acción)
+        self.hover = None
+        self.teclas = set()         # teclas pulsadas ahora mismo
+        self.sueltas = {}           # soltar una tecla se retrasa un poco (por el "repetir" de Linux)
+        self.fin_titulo = ""
+        self.fin_lineas = []
+        self.fin_ops = []
+        self.t_fin = 0.0
+        self.dos_humanos = False
+        self.cache = {}             # último texto de cada elemento del dibujo
+        self.confeti = []
+        self.efectos = []
+        self.giro = 0.0
+        self.t_anim = 0
+        self.aviso_atasco = 0
+
+        self.canvas.bind("<Motion>", self.al_mover)
+        self.canvas.bind("<ButtonPress-1>", self.al_pulsar)
+        self.root.bind("<KeyPress>", self.al_pulsar_tecla)
+        self.root.bind("<KeyRelease>", self.al_soltar_tecla)
+        self.root.bind("<FocusOut>", lambda e: self.teclas.clear())
+        self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
+        self.centrar()
+        self.mostrar_menu()
+        self.root.focus_force()
+        self.proximo = time.monotonic()
+        self.bucle()
+
+    def centrar(self):
+        self.root.update_idletasks()
+        x = (self.root.winfo_screenwidth() - ANCHO) // 2
+        y = max(0, (self.root.winfo_screenheight() - ALTO) // 3)
+        self.root.geometry(f"+{x}+{y}")
+
+    def cerrar(self):
+        guardar_datos(self.ruta, self.datos)
+        self.root.destroy()
+
+    def guardar(self):
+        guardar_datos(self.ruta, self.datos)
+
+    # ---------------------------------------------------------- bucle: 60 pasos por segundo
+    def bucle(self):
+        if self.estado == "partido":
+            self.leer_teclas()
+            self.partido.paso()
+            self.dibujar_partido()
+            self.procesar_eventos()             # después de dibujar: la pantalla final queda por encima
+        self.proximo += 1.0 / FPS
+        espera = int((self.proximo - time.monotonic()) * 1000)
+        if espera < -100:                       # si vamos muy tarde, no intentamos recuperar
+            self.proximo = time.monotonic()
+        self.root.after(max(1, espera), self.bucle)
+
+    # ---------------------------------------------------------- teclado y ratón
+    def al_pulsar_tecla(self, e):
+        k = e.keysym.lower()
+        pendiente = self.sueltas.pop(k, None)
+        if pendiente is not None:
+            self.root.after_cancel(pendiente)
+        if k in self.teclas:
+            return                              # es el "repetir tecla" de Linux, no una pulsación nueva
+        self.teclas.add(k)
+        self.tecla_nueva(k)
+
+    def al_soltar_tecla(self, e):
+        k = e.keysym.lower()
+        if k in self.sueltas:
+            self.root.after_cancel(self.sueltas[k])
+        self.sueltas[k] = self.root.after(30, lambda: self.soltar(k))
+
+    def soltar(self, k):
+        self.sueltas.pop(k, None)
+        self.teclas.discard(k)
+
+    def tecla_nueva(self, k):
+        s = self.estado
+        if k == "escape":
+            self.atras()
+        elif s == "menu":
+            acciones = {"1": self.mostrar_rapida, "2": self.mostrar_mapa, "3": self.mostrar_ayuda}
+            if k in acciones:
+                acciones[k]()
+        elif s == "rapida" and k in ("1", "2", "3", "4"):
+            self.empezar_rapida(MODOS[int(k) - 1]["clave"])
+        elif s == "mapa":
+            self.tecla_mapa(k)
+        elif s == "dialogo" and k in ("return", "kp_enter", "space"):
+            self.avanzar_dialogo()
+        elif s == "intro" and k == "return":
+            self.empezar_historia(self.nreto)
+        elif s == "fin" and k == "return" and self.fin_ops and time.monotonic() - self.t_fin > 0.8:
+            self.fin_ops[0][1]()                # (la pausa evita pulsar Enter sin querer al acabar)
+        elif s == "partido" and k == "p":
+            self.pausar()
+        elif s == "pausa" and k in ("p", "return"):
+            self.reanudar()
+
+    def atras(self):
+        """Esc: un paso atrás."""
+        s = self.estado
+        if s == "menu":
+            self.cerrar()
+        elif s in ("rapida", "ayuda", "mapa"):
+            self.mostrar_menu()
+        elif s == "intro":
+            self.mostrar_mapa()
+        elif s == "dialogo":
+            self.fin_dialogo()                  # Esc salta el diálogo
+        elif s == "partido":
+            self.pausar()
+        elif s == "pausa":
+            self.reanudar()
+        elif s == "fin":
+            self.salir_del_partido()
+
+    def al_mover(self, e):
+        nuevo = None
+        for i, (x0, y0, x1, y1, _) in enumerate(self.botones):
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                nuevo = i
+        if nuevo != self.hover:
+            self.hover = nuevo
+            self.redibujar_pantalla()
+
+    def al_pulsar(self, e):
+        if self.estado == "dialogo":
+            self.avanzar_dialogo()
+            return
+        for x0, y0, x1, y1, accion in self.botones:
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                accion()
+                return
+
+    def leer_teclas(self):
+        """Pone en cada jugador humano lo que están pulsando sus teclas."""
+        for j in self.partido.jugadores:
+            if j.control == "bot":
+                continue
+            mapas = [MAPA_J1 if j.control == "j1" else MAPA_J2]
+            if not self.dos_humanos:
+                mapas = [MAPA_J1, MAPA_J2]              # solo hay un humano: vale cualquiera
+            t = self.teclas
+            j.dx = sum((any(k in t for k in m["der"]) - any(k in t for k in m["izq"])) for m in mapas)
+            j.dy = sum((any(k in t for k in m["abajo"]) - any(k in t for k in m["arriba"])) for m in mapas)
+            j.patada = any(k in t for m in mapas for k in m["patada"])
+
+    # ---------------------------------------------------------- dibujo básico
+    def texto(self, x, y, txt, tam=14, color="white", ancla="center", sombra=True, tags=(), negrita=True):
+        c = self.canvas
+        fuente = (FUENTE, tam, "bold" if negrita else "normal")
+        if sombra:
+            c.create_text(x + 2, y + 2, text=txt, fill="#0a1a0e", font=fuente, anchor=ancla, tags=tags)
+        return c.create_text(x, y, text=txt, fill=color, font=fuente, anchor=ancla, tags=tags)
+
+    def zona(self, x0, y0, x1, y1, accion):
+        """Registra una zona de clic y dice si el ratón está encima."""
+        self.botones.append((x0, y0, x1, y1, accion))
+        return self.hover == len(self.botones) - 1
+
+    def boton(self, x0, y0, x1, y1, txt, accion, tam=16, tags=(), activo=False):
+        encima = self.zona(x0, y0, x1, y1, accion)
+        self.canvas.create_rectangle(x0, y0, x1, y1, fill=BOTON_ON if (encima or activo) else BOTON,
+                                     outline=ORO if (encima or activo) else BORDE_BOTON, width=3, tags=tags)
+        self.canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=txt, fill="white",
+                                font=(FUENTE, tam, "bold"), tags=tags)
+
+    def ficha(self, x, y, r, eq, txt="", tags=(), colores=None):
+        """Una ficha de jugador, quieta (para menús). colores = (relleno, borde) si no es de un equipo."""
+        c = self.canvas
+        relleno, borde = colores or EQUIPO[eq]
+        c.create_oval(x - r, y - r, x + r, y + r, fill=relleno, outline=borde, width=2, tags=tags)
+        c.create_oval(x - r * 0.6, y - r * 0.65, x - r * 0.1, y - r * 0.2, fill="#ffffff",
+                      stipple="gray50", outline="", tags=tags)
+        if txt:
+            c.create_text(x, y + r * 0.1, text=txt, fill="white", font=(FUENTE, max(7, int(r * 0.5)), "bold"),
+                          tags=tags)
+
+    def balon(self, x, y, r, tags=()):
+        c = self.canvas
+        c.create_oval(x - r, y - r, x + r, y + r, fill="white", outline="#151515", width=2, tags=tags)
+        p = []
+        for i in range(5):
+            a = i * 2 * math.pi / 5 - math.pi / 2
+            p += [x + math.cos(a) * r * 0.45, y + math.sin(a) * r * 0.45]
+        c.create_polygon(p, fill="#222222", outline="", tags=tags)
+
+    def fondo_cesped(self):
+        """Fondo de los menús: césped a rayas con el círculo central."""
+        c = self.canvas
+        c.delete("all")
+        self.botones = []
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill=FUERA, outline="")
+        ancho = ANCHO / 12
+        for i in range(12):
+            c.create_rectangle(i * ancho, 0, (i + 1) * ancho, ALTO, fill=RAYA_A if i % 2 == 0 else RAYA_B,
+                               outline="")
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill="black", stipple="gray25", outline="")
+        c.create_line(CX, 0, CX, ALTO, fill="#8bbd6b", width=3)
+        c.create_oval(CX - 190, ALTO / 2 - 190, CX + 190, ALTO / 2 + 190, outline="#8bbd6b", width=3)
+
+    def titulo(self, txt, y=70, tam=40):
+        self.texto(CX, y, txt, tam, "white")
+
+    def redibujar_pantalla(self):
+        pantallas = {"menu": self.dibujar_menu, "rapida": self.dibujar_rapida, "mapa": self.dibujar_mapa,
+                     "intro": self.dibujar_intro, "ayuda": self.dibujar_ayuda, "dialogo": self.dibujar_dialogo,
+                     "pausa": self.dibujar_pausa, "fin": self.dibujar_fin}
+        if self.estado in pantallas:
+            pantallas[self.estado]()
+
+    def total_estrellas(self):
+        return sum(self.datos["historia"]["estrellas"])
+
+    # ---------------------------------------------------------- menú principal
+    def mostrar_menu(self):
+        self.estado = "menu"
+        self.partido = None
+        self.hover = None
+        self.dibujar_menu()
+
+    def dibujar_menu(self):
+        self.fondo_cesped()
+        self.ficha(190, 128, 40, 0)
+        self.ficha(770, 128, 40, 1)
+        self.titulo("FÚTBOL 2D", 112, 62)
+        self.texto(CX, 170, "Marca más goles que el rival", 15, TEXTO_SUAVE, negrita=False)
+        self.boton(300, 215, 660, 273, "1   PARTIDA RÁPIDA", self.mostrar_rapida, 18)
+        self.boton(300, 285, 660, 343, f"2   MODO HISTORIA   ·   {self.total_estrellas()} de "
+                                       f"{3 * len(RETOS)} ★", self.mostrar_mapa, 17)
+        self.boton(300, 355, 660, 413, "3   CÓMO SE JUEGA", self.mostrar_ayuda, 18)
+        self.boton(300, 425, 660, 483, "Salir", self.cerrar, 16)
+        self.texto(CX, 525, f"Hola, {self.usuario}", 14, ORO)
+        self.texto(CX, 580, "Jugador 1: W A S D + Espacio   ·   Jugador 2: flechas + Enter", 12,
+                   TEXTO_SUAVE, negrita=False)
+        self.texto(CX, 604, "Teclas 1, 2 y 3 para ir rápido  ·  Esc: salir", 11, TEXTO_SUAVE, negrita=False)
+
+    def mostrar_ayuda(self):
+        self.estado = "ayuda"
+        self.hover = None
+        self.dibujar_ayuda()
+
+    def dibujar_ayuda(self):
+        c = self.canvas
+        self.fondo_cesped()
+        self.titulo("CÓMO SE JUEGA", 70, 38)
+        c.create_rectangle(110, 115, 850, 505, fill=PANEL, outline=BORDE_BOTON, width=3)
+        for i, linea in enumerate(AYUDA):
+            self.texto(CX, 143 + i * 28, linea, 13, "white", sombra=False, negrita=False)
+        self.boton(380, 530, 580, 580, "Volver", self.mostrar_menu, 15)
+
+    # ---------------------------------------------------------- partida rápida
+    def mostrar_rapida(self):
+        self.estado = "rapida"
+        self.hover = None
+        self.dibujar_rapida()
+
+    def cambiar_opcion(self, clave, n):
+        self.datos[clave] = (self.datos[clave] + 1) % n
+        self.guardar()
+        self.dibujar_rapida()
+
+    def texto_stats(self, clave):
+        e = self.datos["rapida"][clave]
+        if clave == "1v1_humano":
+            return f"J1 {e['ganadas']}  ·  J2 {e['perdidas']}  ·  empates {e['empates']}"
+        return f"Ganadas {e['ganadas']}  ·  perdidas {e['perdidas']}  ·  empates {e['empates']}"
+
+    def dibujar_rapida(self):
+        self.fondo_cesped()
+        self.titulo("PARTIDA RÁPIDA", 62, 38)
+        self.texto(CX, 106, "Elige cómo quieres jugar", 14, TEXTO_SUAVE, negrita=False)
+        for i, modo in enumerate(MODOS):
+            x0, y0 = 90 + (i % 2) * 400, 140 + (i // 2) * 150
+            self.tarjeta_modo(i, modo, x0, y0, x0 + 380, y0 + 135)
+        self.boton(150, 450, 470, 494, f"Nivel del bot:  ◀  {NIVELES[self.datos['nivel']]}  ▶",
+                   lambda: self.cambiar_opcion("nivel", len(NIVELES)), 14)
+        self.boton(490, 450, 810, 494, f"Duración:  ◀  {NOMBRE_TIEMPO[self.datos['duracion']]}  ▶",
+                   lambda: self.cambiar_opcion("duracion", len(TIEMPOS)), 14)
+        self.boton(380, 520, 580, 564, "Volver", self.mostrar_menu, 14)
+        self.texto(CX, 596, "Teclas 1 a 4 para jugar  ·  Si hay empate: gol de oro  ·  Esc: volver", 11,
+                   TEXTO_SUAVE, negrita=False)
+
+    def tarjeta_modo(self, i, modo, x0, y0, x1, y1):
+        c = self.canvas
+        encima = self.zona(x0, y0, x1, y1, lambda: self.empezar_rapida(modo["clave"]))
+        c.create_rectangle(x0, y0, x1, y1, fill=BOTON_ON if encima else BOTON,
+                           outline=ORO if encima else BORDE_BOTON, width=3)
+        self.texto(x0 + 18, y0 + 24, modo["titulo"], 18, "white", "w")
+        self.texto(x0 + 18, y0 + 50, modo["sub"], 11, TEXTO_SUAVE, "w", False, negrita=False)
+        self.texto(x1 - 16, y0 + 22, str(i + 1), 16, ORO, "e")
+        y = y0 + 85
+        for eq, iconos in enumerate(modo["iconos"]):
+            for k, txt in enumerate(iconos):
+                x = (x0 + 70 + k * 40) if eq == 0 else (x1 - 70 - (len(iconos) - 1 - k) * 40)
+                self.ficha(x, y, 15, eq, txt)
+        self.texto((x0 + x1) / 2, y, "VS", 14, ORO)
+        self.texto((x0 + x1) / 2, y1 - 14, self.texto_stats(modo["clave"]), 10, TEXTO_SUAVE,
+                   sombra=False, negrita=False)
+
+    # ---------------------------------------------------------- modo historia: capítulos
+    def desbloqueado(self, i):
+        h = self.datos["historia"]
+        return i <= h["abiertos"] or h["estrellas"][i - 1] > 0
+
+    def cap_abierto(self, ci):
+        return self.desbloqueado(HISTORIA[ci]["partidos"][0]["gi"])
+
+    def cap_ganado(self, ci):
+        return self.datos["historia"]["estrellas"][HISTORIA[ci]["partidos"][-1]["gi"]] > 0
+
+    def mostrar_mapa(self, cap=None):
+        """La pantalla de la historia. Sin cap, abre el capítulo por el que vas."""
+        self.estado = "mapa"
+        self.partido = None
+        self.hover = None
+        if cap is None:
+            ultimo = max(i for i in range(len(RETOS)) if self.desbloqueado(i))
+            cap = RETOS[ultimo]["cap"]
+        self.cap = cap
+        self.dibujar_mapa()
+
+    def cambiar_cap(self, d):
+        ci = self.cap
+        for _ in range(len(HISTORIA)):
+            ci = (ci + d) % len(HISTORIA)
+            if self.cap_abierto(ci):
+                break
+        self.elegir_cap(ci)
+
+    def elegir_cap(self, ci):
+        if self.cap_abierto(ci):
+            self.cap = ci
+            self.hover = None
+            self.dibujar_mapa()
+
+    def tecla_mapa(self, k):
+        partidos = HISTORIA[self.cap]["partidos"]
+        if k in ("left", "a"):
+            self.cambiar_cap(-1)
+        elif k in ("right", "d"):
+            self.cambiar_cap(1)
+        elif k.isdigit() and 1 <= int(k) <= len(partidos) and self.desbloqueado(partidos[int(k) - 1]["gi"]):
+            self.empezar_episodio(partidos[int(k) - 1]["gi"])
+
+    def dibujar_mapa(self):
+        c = self.canvas
+        cap = HISTORIA[self.cap]
+        self.fondo_cesped()
+        self.titulo("MODO HISTORIA", 44, 32)
+        self.texto(CX, 80, f"De novato a campeón del mundo  ·  {self.total_estrellas()} de {3 * len(RETOS)} ★",
+                   13, TEXTO_SUAVE, negrita=False)
+        self.boton(170, 104, 230, 146, "◀", lambda: self.cambiar_cap(-1), 18)
+        self.boton(730, 104, 790, 146, "▶", lambda: self.cambiar_cap(1), 18)
+        c.create_rectangle(240, 104, 720, 146, fill=PANEL, outline=ORO, width=3)
+        self.texto(CX, 125, f"CAPÍTULO {self.cap + 1}:  {cap['nombre'].upper()}", 17, "white", sombra=False)
+        self.texto(CX, 164, f"{cap['lema']}   ·   Equipo: {cap['equipo']}", 12, TEXTO_SUAVE, sombra=False,
+                   negrita=False)
+        for k, r in enumerate(cap["partidos"]):
+            x0 = 76 + k * 206
+            self.tarjeta_partido(r, x0, 184, x0 + 190, 384)
+        self.vitrina(400, 520)
+        self.boton(380, 540, 580, 580, "Volver", self.mostrar_menu, 14)
+        self.texto(CX, 606, "◀ ▶: cambiar de capítulo  ·  1 a 4: jugar  ·  Esc: volver", 11, TEXTO_SUAVE,
+                   sombra=False, negrita=False)
+
+    def tarjeta_partido(self, r, x0, y0, x1, y1):
+        """Un partido del capítulo: título, rival, cuántos contra cuántos, sorpresas y estrellas."""
+        c = self.canvas
+        libre = self.desbloqueado(r["gi"])
+        est = self.datos["historia"]["estrellas"][r["gi"]]
+        accion = (lambda: self.empezar_episodio(r["gi"])) if libre else (lambda: None)
+        encima = self.zona(x0, y0, x1, y1, accion) and libre
+        final = r["num"] == len(HISTORIA[r["cap"]]["partidos"])
+        fondo = "#26362d" if not libre else (BOTON_ON if encima else BOTON)
+        borde = ORO if (encima or (libre and final)) else (BORDE_BOTON if libre else "#4a5a50")
+        c.create_rectangle(x0, y0, x1, y1, fill=fondo, outline=borde, width=3)
+        gris, xm = "#6f7f75", (x0 + x1) / 2
+        c.create_text(xm, y0 + 18, text=f"{r['num']}  ·  " + ("FINAL" if final else "PARTIDO"),
+                      fill=ORO if libre else gris, font=(FUENTE, 10, "bold"))
+        c.create_text(xm, y0 + 48, text=r["titulo"], width=170, justify="center",
+                      fill="white" if libre else gris, font=(FUENTE, 13, "bold"))
+        if not libre:
+            self.candado(xm, y0 + 120)
+            c.create_text(xm, y0 + 172, text="gana el anterior", fill=gris, font=(FUENTE, 10))
+            return
+        c.create_text(xm, y0 + 84, text="contra " + r["rival"], width=176, justify="center",
+                      fill=TEXTO_SUAVE, font=(FUENTE, 10))
+        self.mini_equipos(xm, y0 + 112, r, 9)
+        extras = rarezas(r)
+        c.create_text(xm, y0 + 138, text=" · ".join(extras) if extras else puntos_dif(r["dif"]),
+                      width=176, justify="center", fill="#e3cf9a", font=(FUENTE, 9, "bold"))
+        c.create_text(xm, y0 + 172, text=estrellas_texto(est), fill=ORO if est else gris, font=(FUENTE, 17))
+
+    def mini_equipos(self, xm, y, r, radio):
+        """Las fichas de los dos equipos de un partido (rojo = el tuyo) con un VS en medio."""
+        paso = radio * 2 + 4
+        for k in range(r["aliados"]):
+            self.ficha(xm - 22 - radio - k * paso, y, radio, 0, "TÚ" if k == 0 and radio >= 14 else "")
+        for k in range(r["rivales"]):
+            self.ficha(xm + 22 + radio + k * paso, y, radio, 1)
+        self.canvas.create_text(xm, y, text="VS", fill=ORO, font=(FUENTE, max(8, radio), "bold"))
+
+    def candado(self, x, y):
+        c = self.canvas
+        c.create_arc(x - 10, y - 24, x + 10, y - 4, start=0, extent=180, style="arc", outline="#9aa79f", width=4)
+        for lado in (-10, 10):
+            c.create_line(x + lado, y - 14, x + lado, y - 5, fill="#9aa79f", width=4)
+        c.create_rectangle(x - 15, y - 6, x + 15, y + 16, fill="#6f7f75", outline="#3b4a40", width=2)
+        c.create_oval(x - 3, y + 1, x + 3, y + 7, fill="#26362d", outline="")
+
+    def vitrina(self, y0, y1):
+        """Los trofeos de los 6 capítulos: dorado si lo has ganado. Clic para ir a ese capítulo."""
+        c = self.canvas
+        ancho = 140
+        x_ini = CX - ancho * len(HISTORIA) / 2
+        for ci, cap in enumerate(HISTORIA):
+            x0 = x_ini + ci * ancho
+            xm = x0 + ancho / 2
+            abierto, ganado = self.cap_abierto(ci), self.cap_ganado(ci)
+            encima = self.zona(x0 + 6, y0, x0 + ancho - 6, y1, lambda ci=ci: self.elegir_cap(ci)) and abierto
+            if ci == self.cap or encima:
+                c.create_rectangle(x0 + 6, y0, x0 + ancho - 6, y1, fill=PANEL,
+                                   outline=ORO if ci == self.cap else BORDE_BOTON, width=2)
+            color = ORO if ganado else ("#b9c4b4" if abierto else "#3b4a40")
+            self.trofeo(xm, y0 + 44, color)
+            c.create_text(xm, y0 + 84, text=cap["trofeo"], width=ancho - 14, justify="center",
+                          fill="white" if abierto else "#6f7f75", font=(FUENTE, 9, "bold"))
+            c.create_text(xm, y0 + 104, text="¡ganada!" if ganado else ("en juego" if abierto else "bloqueada"),
+                          fill=ORO if ganado else "#9fb8a8", font=(FUENTE, 8))
+
+    def trofeo(self, x, y, color, s=1.0):
+        """Una copa con dos asas, centrada en (x, y). s = tamaño."""
+        c = self.canvas
+        borde = "#5a4a10" if color == ORO else "#26362d"
+        c.create_arc(x - 27 * s, y - 22 * s, x - 7 * s, y - 2 * s, start=90, extent=180, style="arc",
+                     outline=color, width=max(2, int(4 * s)))
+        c.create_arc(x + 7 * s, y - 22 * s, x + 27 * s, y - 2 * s, start=270, extent=180, style="arc",
+                     outline=color, width=max(2, int(4 * s)))
+        c.create_polygon(x - 18 * s, y - 26 * s, x + 18 * s, y - 26 * s, x + 12 * s, y - 4 * s, x + 4 * s, y + 3 * s,
+                         x - 4 * s, y + 3 * s, x - 12 * s, y - 4 * s, fill=color, outline=borde, width=2)
+        c.create_rectangle(x - 3 * s, y + 3 * s, x + 3 * s, y + 14 * s, fill=color, outline=borde)
+        c.create_rectangle(x - 13 * s, y + 14 * s, x + 13 * s, y + 21 * s, fill=color, outline=borde, width=2)
+
+    # ---------------------------------------------------------- modo historia: diálogos
+    def empezar_episodio(self, i):
+        """Primero el diálogo de antes del partido; luego, la ficha del partido."""
+        self.nreto = i
+        self.abrir_dialogo(RETOS[i]["antes"], lambda: self.mostrar_intro(i))
+
+    def abrir_dialogo(self, lineas, al_final):
+        self.dialogo = {"lineas": lineas, "i": 0, "fin": al_final, "t": time.monotonic()}
+        self.estado = "dialogo"
+        self.hover = None
+        self.dibujar_dialogo()
+
+    def avanzar_dialogo(self):
+        d = self.dialogo
+        if time.monotonic() - d["t"] < 0.35:        # así no se salta una frase sin leerla
+            return
+        d["i"] += 1
+        d["t"] = time.monotonic()
+        if d["i"] >= len(d["lineas"]):
+            self.fin_dialogo()
+        else:
+            self.dibujar_dialogo()
+
+    def fin_dialogo(self):
+        fin = self.dialogo["fin"]
+        self.dialogo = None
+        fin()
+
+    def quien_habla(self, q, r):
+        """(nombre, colores de la ficha, letras) de quien dice una frase."""
+        nombre, colores, letras = HABLA[q]
+        if q == "t":
+            nombre = self.usuario
+        elif q == "r":
+            nombre = r["capitan"]
+            letras = "".join(p[0] for p in r["capitan"].split()[:2]).upper()
+        return nombre, colores, letras
+
+    def dibujar_dialogo(self):
+        c = self.canvas
+        d = self.dialogo
+        r = RETOS[self.nreto]
+        cap = HISTORIA[r["cap"]]
+        quien, frase = d["lineas"][d["i"]]
+        self.fondo_cesped()
+        self.texto(CX, 40, f"CAPÍTULO {r['cap'] + 1}: {cap['nombre'].upper()}", 13, ORO)
+        self.texto(CX, 72, f"{r['num']}. {r['titulo']}", 24, "white")
+        # los que salen: tú (y Bruno o el míster si hablan) a la izquierda, el capitán rival a la derecha
+        presentes = {q for q, _ in d["lineas"]}
+        sitios = [("t", 330)]
+        if "b" in presentes or r["aliados"] == 2:
+            sitios.append(("b", 210))
+        if "m" in presentes:
+            sitios.append(("m", 90))
+        sitios.append(("r", 690))
+        for k in range(1, r["rivales"]):                       # sus compañeros, detrás
+            self.ficha(690 + 60 + k * 42, 300 - k * 30, 24, 1)
+        for q, x in sitios:
+            nombre, colores, letras = self.quien_habla(q, r)
+            habla = q == quien
+            radio = 54 if habla else 40
+            if habla:
+                c.create_oval(x - radio - 8, 300 - radio - 8, x + radio + 8, 300 + radio + 8, outline=ORO, width=4)
+            self.ficha(x, 300, radio, 0, letras, colores=colores)
+            self.texto(x, 300 + radio + 22, nombre, 12, "white" if habla else TEXTO_SUAVE, sombra=habla)
+        # el bocadillo
+        c.create_rectangle(40, 448, 920, 578, fill=PANEL, outline=ORO, width=3)
+        if quien == "n":
+            c.create_text(CX, 513, text=frase, width=820, justify="center", fill="#e4f2dc",
+                          font=(FUENTE, 15, "italic"))
+        else:
+            x = dict(sitios)[quien]
+            c.create_polygon(x - 14, 449, x + 14, 449, x, 424, fill=ORO, outline="")
+            nombre, colores, _ = self.quien_habla(quien, r)
+            self.texto(64, 474, nombre, 14, ORO, "w", sombra=False)
+            c.create_text(64, 498, text=frase, width=830, anchor="nw", fill="white", font=(FUENTE, 16))
+        self.texto(CX, 604, f"{d['i'] + 1} de {len(d['lineas'])}   ·   Enter, Espacio o clic: seguir   ·   "
+                            f"Esc: saltar", 11, TEXTO_SUAVE, sombra=False, negrita=False)
+
+    # ---------------------------------------------------------- modo historia: ficha del partido
+    def mostrar_intro(self, i):
+        self.estado = "intro"
+        self.nreto = i
+        self.hover = None
+        self.dibujar_intro()
+
+    def dibujar_intro(self):
+        c = self.canvas
+        r = RETOS[self.nreto]
+        cap = HISTORIA[r["cap"]]
+        self.fondo_cesped()
+        c.create_rectangle(100, 50, 860, 590, fill=PANEL, outline=ORO, width=4)
+        self.texto(CX, 84, f"CAPÍTULO {r['cap'] + 1}: {cap['nombre'].upper()}   ·   PARTIDO {r['num']} DE "
+                           f"{len(cap['partidos'])}", 13, ORO)
+        self.texto(CX, 126, r["titulo"], 30, "white")
+        self.texto(CX, 168, f"{cap['equipo']}  contra  {r['rival']}", 15, TEXTO_SUAVE)
+        self.mini_equipos(CX, 226, r, 22)
+        for k, linea in enumerate(texto_reglas(r)):
+            ultima = k == len(texto_reglas(r)) - 1
+            self.texto(CX, 296 + k * 30, linea, 13, "#e3cf9a" if (ultima or linea.startswith("Ojo")) else "white",
+                       sombra=False, negrita=ultima or linea.startswith("Ojo"))
+        self.boton(250, 494, 470, 546, "¡A jugar!", lambda: self.empezar_historia(self.nreto), 16)
+        self.boton(490, 494, 710, 546, "Volver", lambda: self.mostrar_mapa(r["cap"]), 16)
+        self.texto(CX, 570, "Enter: jugar  ·  Esc: volver", 11, TEXTO_SUAVE, sombra=False, negrita=False)
+
+    # ---------------------------------------------------------- empezar un partido
+    def empezar_rapida(self, clave):
+        modo = next(m for m in MODOS if m["clave"] == clave)
+        self.modo, self.clave = "rapida", clave
+        nivel = self.datos["nivel"]
+        nombres = [t.format(u=self.usuario[:12], n=NIVELES[nivel]) for t in modo["nombres"]]
+        self.iniciar_partido({"equipos": modo["equipos"], "nombres": nombres, "dif": NIVEL_DIF[nivel],
+                              "goles": None, "tiempo": TIEMPOS[self.datos["duracion"]]})
+
+    def empezar_historia(self, i):
+        r = RETOS[i]
+        self.modo, self.nreto = "historia", i
+        equipo = HISTORIA[r["cap"]]["equipo"]
+        equipos = (["j1"] + ["bot"] * (r["aliados"] - 1), ["bot"] * r["rivales"])
+        self.iniciar_partido({"equipos": equipos, "nombres": [equipo, r["rival"]], "dif": r["dif"],
+                              "dif_aliado": r["dif"] * BRUNO,
+                              "goles": r["goles"], "tiempo": r["tiempo"],
+                              "porterias": r.get("porterias", (1.0, 1.0)), "hielo": r.get("hielo", False),
+                              "bola": r.get("bola", R_BOLA)})
+
+    def iniciar_partido(self, cfg):
+        self.partido = Partido(cfg)
+        self.dos_humanos = any(j.control == "j2" for j in self.partido.jugadores)
+        self.hover = None
+        self.botones = []
+        self.cache = {}
+        self.confeti = []
+        self.efectos = []
+        self.giro = 0.0
+        self.t_anim = 0             # pasos dibujados (para las animaciones)
+        self.aviso_atasco = 0       # pasos que queda el aviso del árbitro
+        self.dibujar_campo()
+        self.crear_items()
+        self.estado = "partido"
+        self.dibujar_partido()
+
+    def reiniciar_partido(self):
+        if self.modo == "historia":
+            self.empezar_historia(self.nreto)
+        else:
+            self.empezar_rapida(self.clave)
+
+    def salir_del_partido(self):
+        if self.modo == "historia":
+            self.mostrar_mapa(RETOS[self.nreto]["cap"])
+        else:
+            self.mostrar_rapida()
+
+    # ---------------------------------------------------------- dibujo del campo (una sola vez)
+    def dibujar_campo(self):
+        c, p = self.canvas, self.partido
+        c.delete("all")
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill=FUERA, outline="")
+        n = 10
+        w = (X1 - X0) / n
+        for i in range(n):
+            c.create_rectangle(X0 + i * w, Y0, X0 + (i + 1) * w, Y1, fill=RAYA_A if i % 2 == 0 else RAYA_B,
+                               outline="")
+        k = CHAFLAN
+        for ex, ey, sx, sy in ((X0, Y0, 1, 1), (X1, Y0, -1, 1), (X0, Y1, 1, -1), (X1, Y1, -1, -1)):
+            c.create_polygon(ex, ey, ex + sx * k, ey, ex, ey + sy * k, fill=FUERA, outline="")   # esquinas cortadas
+        self.dibujar_red(X0 - PROF_RED, X0, p.altos[0] / 2)
+        self.dibujar_red(X1, X1 + PROF_RED, p.altos[1] / 2)
+        c.create_polygon(X0 + k, Y0, X1 - k, Y0, X1, Y0 + k, X1, Y1 - k, X1 - k, Y1, X0 + k, Y1, X0, Y1 - k,
+                         X0, Y0 + k, fill="", outline=LINEA, width=3)
+        c.create_line(CX, Y0, CX, Y1, fill=LINEA, width=3)
+        c.create_oval(CX - R_CENTRO, CY - R_CENTRO, CX + R_CENTRO, CY + R_CENTRO, outline=LINEA, width=3)
+        c.create_oval(CX - 4, CY - 4, CX + 4, CY + 4, fill=LINEA, outline="")
+        for px, py in p.postes:
+            c.create_oval(px - R_POSTE, py - R_POSTE, px + R_POSTE, py + R_POSTE, fill=POSTE,
+                          outline="#0b1360", width=2)
+        self.dibujar_marcador()
+        ayuda = ("Jugador 1: W A S D + Espacio   ·   Jugador 2: flechas + Enter   ·   Esc: pausa"
+                 if self.dos_humanos else "Muévete: W A S D o flechas   ·   Chuta: Espacio o Enter   ·   Esc: pausa")
+        self.texto(CX, 592, ayuda, 12, TEXTO_SUAVE, sombra=False, negrita=False)
+
+    def dibujar_red(self, xa, xb, mitad):
+        c = self.canvas
+        c.create_rectangle(xa, CY - mitad, xb, CY + mitad, fill=RED_FONDO, outline=RED_BORDE, width=3)
+        x = xa + 10
+        while x < xb:
+            c.create_line(x, CY - mitad, x, CY + mitad, fill="#7da566")
+            x += 10
+        y = CY - mitad + 10
+        while y < CY + mitad:
+            c.create_line(xa, y, xb, y, fill="#7da566")
+            y += 10
+
+    def dibujar_marcador(self):
+        """El marcador de arriba: equipo rojo a la izquierda, azul a la derecha y el reloj en medio."""
+        c, p = self.canvas, self.partido
+        self.h_nom, self.h_gol = [], []
+        for eq in (0, 1):
+            x0, x1 = (X0, 420) if eq == 0 else (540, X1)
+            c.create_rectangle(x0, 22, x1, 98, fill=PANEL, outline=EQUIPO[eq][0], width=3)
+            self.ficha(x0 + 30 if eq == 0 else x1 - 30, 60, 17, eq)
+            xn = x0 + 62 if eq == 0 else x1 - 62
+            self.h_nom.append(self.texto(xn, 60, p.nombres[eq], 15, "white", "w" if eq == 0 else "e"))
+            xg = x1 - 20 if eq == 0 else x0 + 20
+            self.h_gol.append(self.texto(xg, 60, "0", 40, "white", "e" if eq == 0 else "w", False))
+        c.create_rectangle(428, 22, 532, 98, fill=PANEL, outline=ORO, width=3)
+        self.h_reloj = self.texto(CX, 52, "", 26, "white", sombra=False)      # sin sombra: cambian
+        self.h_info = self.texto(CX, 82, "", 10, ORO, sombra=False)
+
+    # ---------------------------------------------------------- elementos que se mueven
+    def crear_items(self):
+        """Se crean una vez; luego en cada paso solo se cambian sus coordenadas."""
+        c, p = self.canvas, self.partido
+        self.it_jug = []
+        humanos = [j for j in p.jugadores if j.control != "bot"]
+        for j in p.jugadores:
+            relleno, borde = EQUIPO[j.equipo]
+            it = {"sombra": c.create_oval(0, 0, 0, 0, fill="#3d5a2b", outline=""),
+                  "aro": c.create_oval(0, 0, 0, 0, outline="white", width=3, state="hidden"),
+                  "cuerpo": c.create_oval(0, 0, 0, 0, fill=relleno, outline=borde, width=3),
+                  "brillo": c.create_oval(0, 0, 0, 0, fill="#ffffff", stipple="gray50", outline="")}
+            for clave in ("gota1", "gota2"):                    # gotas de sudor (cuando pesa)
+                it[clave] = c.create_polygon(0, 0, 0, 0, 0, 0, 0, 0, fill="#9fdcff", outline="#2a6fa8",
+                                             state="hidden")
+            if j.control != "bot":
+                etiqueta = "TÚ" if len(humanos) == 1 else ("J1" if j.control == "j1" else "J2")
+                it["etq_s"] = c.create_text(0, 0, text=etiqueta, fill="#0a1a0e", font=(FUENTE, 10, "bold"))
+                it["etq"] = c.create_text(0, 0, text=etiqueta, fill="white", font=(FUENTE, 10, "bold"))
+                it["aviso_s"] = c.create_text(0, 0, text="¡SUELTA!", fill="#0a1a0e", font=(FUENTE, 11, "bold"),
+                                              state="hidden")
+                it["aviso"] = c.create_text(0, 0, text="¡SUELTA!", fill=ORO, font=(FUENTE, 11, "bold"),
+                                            state="hidden")
+            self.it_jug.append(it)
+        self.it_bola = {"sombra": c.create_oval(0, 0, 0, 0, fill="#3d5a2b", outline=""),
+                        "cuerpo": c.create_oval(0, 0, 0, 0, fill="white", outline="#151515", width=2),
+                        "pent": c.create_polygon(0, 0, 0, 0, 0, 0, fill="#222222", outline="")}
+        self.t_grande_s = c.create_text(CX + 3, CY - 110 + 3, text="", fill="#0a1a0e", font=(FUENTE, 54, "bold"))
+        self.t_grande = c.create_text(CX, CY - 110, text="", fill="white", font=(FUENTE, 54, "bold"))
+        self.t_peq_s = c.create_text(CX + 2, CY - 62 + 2, text="", fill="#0a1a0e", font=(FUENTE, 18, "bold"))
+        self.t_peq = c.create_text(CX, CY - 62, text="", fill="white", font=(FUENTE, 18, "bold"))
+
+    def poner(self, item, txt, color=None):
+        """Cambia el texto (y color) de un elemento solo si ha cambiado."""
+        clave = (txt, color)
+        if self.cache.get(item) != clave:
+            self.cache[item] = clave
+            if color is None:
+                self.canvas.itemconfigure(item, text=txt)
+            else:
+                self.canvas.itemconfigure(item, text=txt, fill=color)
+
+    def mostrar_item(self, item, si):
+        """Enseña o esconde un elemento (solo si cambia)."""
+        clave = ("ver", item)
+        if self.cache.get(clave) != si:
+            self.cache[clave] = si
+            self.canvas.itemconfigure(item, state="normal" if si else "hidden")
+
+    def dibujar_jugador(self, it, j):
+        """Una ficha en el campo. Si está pesado: se aplasta, se oscurece, tiembla y suda."""
+        c, p = self.canvas, self.partido
+        r, peso, t = j.r, j.peso, self.t_anim
+        rx, ry = r * (1 + 0.2 * peso), r * (1 - 0.16 * peso)        # aplastada
+        x = j.x + math.sin(t * 0.9) * 1.6 * peso                    # tiembla del esfuerzo
+        y = j.y + (r - ry) * 0.5
+        c.coords(it["sombra"], x - rx + 2, y - ry + 4, x + rx + 2 + 4 * peso, y + ry + 4 + 2 * peso)
+        c.coords(it["cuerpo"], x - rx, y - ry, x + rx, y + ry)
+        c.coords(it["brillo"], x - rx * 0.6, y - ry * 0.65, x - rx * 0.1, y - ry * 0.2)
+        c.coords(it["aro"], x - rx - 4, y - ry - 4, x + rx + 4, y + ry + 4)
+        nivel = round(peso * 8)                                     # el color se oscurece con el peso
+        if self.cache.get(("color", it["cuerpo"])) != nivel:
+            self.cache[("color", it["cuerpo"])] = nivel
+            relleno, borde = EQUIPO[j.equipo]
+            c.itemconfigure(it["cuerpo"], fill=mezclar(relleno, "#4a3a3a", nivel / 8 * 0.55),
+                            outline=mezclar(borde, "#1a1a1a", nivel / 8 * 0.5))
+        activo = j.ventana > 0 and p.estado == "juego"
+        color = ORO if j.flash > 0 else "white"
+        if (activo, color) != self.cache.get(it["aro"]):
+            self.cache[it["aro"]] = (activo, color)
+            c.itemconfigure(it["aro"], state="normal" if activo or j.flash > 0 else "hidden", outline=color)
+        for k, clave in enumerate(("gota1", "gota2")):
+            ver = peso > (0.25 if k == 0 else 0.6)
+            if ver:
+                lado = -1 if k == 0 else 1
+                gx, gy = x + lado * (rx + 4), y - ry + (t * 0.6 + k * 7) % 14     # van cayendo
+                c.coords(it[clave], gx, gy - 7, gx + 3.5, gy, gx, gy + 3.5, gx - 3.5, gy)
+            self.mostrar_item(it[clave], ver)
+        if "etq" in it:
+            c.coords(it["etq"], x, y - ry - 13)
+            c.coords(it["etq_s"], x + 1, y - ry - 12)
+            ver = peso > 0.5 and (t // 15) % 2 == 0                 # "¡SUELTA!" parpadeando
+            if ver:
+                c.coords(it["aviso"], x, y - ry - 31)
+                c.coords(it["aviso_s"], x + 1, y - ry - 30)
+            self.mostrar_item(it["aviso"], ver)
+            self.mostrar_item(it["aviso_s"], ver)
+
+    def dibujar_partido(self):
+        p = self.partido
+        self.t_anim += 1
+        for it, j in zip(self.it_jug, p.jugadores):
+            self.dibujar_jugador(it, j)
+        self.dibujar_bola()
+        self.dibujar_efectos()
+        self.dibujar_confeti()
+        self.dibujar_avisos()
+        for eq in (0, 1):
+            self.poner(self.h_gol[eq], str(p.marcador[eq]))
+        if p.oro:
+            self.poner(self.h_reloj, "ORO", ORO)
+            self.poner(self.h_info, "el próximo gol")
+        elif p.restante is not None:
+            self.poner(self.h_reloj, formato_tiempo(p.segundos()), "white")
+            self.poner(self.h_info, f"primero a {p.meta}" if p.meta else "")
+        else:
+            self.poner(self.h_reloj, "", "white")
+
+    def dibujar_bola(self):
+        c, b = self.canvas, self.partido.bola
+        x, y, r = b.x, b.y, b.r
+        it = self.it_bola
+        c.coords(it["sombra"], x - r + 2, y - r + 3, x + r + 2, y + r + 3)
+        c.coords(it["cuerpo"], x - r, y - r, x + r, y + r)
+        self.giro += b.vx / r * 0.8
+        pts = []
+        for i in range(5):
+            a = self.giro + i * 2 * math.pi / 5
+            pts += [x + math.cos(a) * r * 0.5, y + math.sin(a) * r * 0.5]
+        c.coords(it["pent"], *pts)
+
+    def dibujar_efectos(self):
+        """Un aro que crece donde se chuta el balón (o donde lo deja el árbitro). e = [x, y, edad, tamaño]"""
+        c = self.canvas
+        c.delete("efecto")
+        vivos = []
+        for e in self.efectos:
+            e[2] += 1
+            if e[2] < 10:
+                vivos.append(e)
+                r = (4 + e[2] * 1.6) * e[3]
+                c.create_oval(e[0] - r, e[1] - r, e[0] + r, e[1] + r, outline="white", width=2, tags="efecto")
+        self.efectos = vivos
+
+    def dibujar_confeti(self):
+        c = self.canvas
+        vivos = []
+        for f in self.confeti:
+            f["vida"] -= 1
+            if f["vida"] <= 0:
+                c.delete(f["id"])
+                continue
+            f["vy"] += 0.12
+            c.move(f["id"], f["vx"], f["vy"])
+            vivos.append(f)
+        self.confeti = vivos
+
+    def dibujar_avisos(self):
+        """El texto grande del centro: cuenta atrás, ¡GOL!, gol de oro..."""
+        p = self.partido
+        grande, peq, color = "", "", "white"
+        if p.estado == "cuenta":
+            grande = str(math.ceil(p.cuenta * 3 / FRAMES_CUENTA))
+            peq = f"Saca {p.nombres[p.saca]}"
+        elif p.estado == "gol":
+            grande, color = "¡GOL!", EQUIPO[p.ultimo][0]
+            peq = f"{p.nombres[p.ultimo]}"
+            if p.espera < 30:
+                peq = ""
+        elif p.estado == "juego" and p.oro and p.t_oro < 120:
+            grande, color = "GOL DE ORO", ORO
+        if self.aviso_atasco > 0 and p.estado == "juego":
+            self.aviso_atasco -= 1
+            peq = "¡Pii! Balón atascado: el árbitro lo saca"
+        self.poner(self.t_grande, grande, color)
+        self.poner(self.t_grande_s, grande)
+        self.poner(self.t_peq, peq)
+        self.poner(self.t_peq_s, peq)
+
+    def procesar_eventos(self):
+        for ev in self.partido.eventos:
+            if ev[0] == "patada":
+                self.efectos.append([ev[1], ev[2], 0, 1.0])
+            elif ev[0] == "gol":
+                self.lanzar_confeti(ev[1])
+            elif ev[0] == "atasco":
+                self.aviso_atasco = 80
+                self.efectos.append([ev[1], ev[2], 0, 3.0])      # un aro más grande donde lo deja
+            elif ev[0] == "fin":
+                self.terminar_partido()
+
+    def lanzar_confeti(self, eq):
+        x = X1 + PROF_RED / 2 if eq == 0 else X0 - PROF_RED / 2
+        colores = [EQUIPO[eq][0], "white", ORO, EQUIPO[eq][0]]
+        for _ in range(45):
+            col = random.choice(colores)
+            a = random.uniform(-math.pi, 0)                      # hacia arriba
+            v = random.uniform(2, 7)
+            ident = self.canvas.create_rectangle(x, CY, x + 5, CY + 3, fill=col, outline="")
+            self.confeti.append({"id": ident, "vx": math.cos(a) * v * (-1 if x > CX else 1) * 0.8,
+                                 "vy": math.sin(a) * v, "vida": random.randint(60, 100)})
+
+    # ---------------------------------------------------------- pausa
+    def pausar(self):
+        self.estado = "pausa"
+        self.hover = None
+        self.dibujar_pausa()
+
+    def reanudar(self):
+        self.canvas.delete("pausa")
+        self.botones = []
+        self.estado = "partido"
+
+    def dibujar_pausa(self):
+        c = self.canvas
+        c.delete("pausa")
+        self.botones = []
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill="black", stipple="gray50", outline="", tags="pausa")
+        c.create_rectangle(300, 190, 660, 460, fill=PANEL, outline=ORO, width=4, tags="pausa")
+        self.texto(CX, 232, "PAUSA", 30, "white", tags="pausa")
+        self.boton(340, 270, 620, 322, "Continuar", self.reanudar, 16, "pausa")
+        self.boton(340, 332, 620, 384, "Empezar de nuevo", self.reiniciar_partido, 16, "pausa")
+        self.boton(340, 394, 620, 446, "Salir", self.salir_del_partido, 16, "pausa")
+
+    # ---------------------------------------------------------- fin del partido
+    def terminar_partido(self):
+        p = self.partido
+        ganador, m = p.ganador, p.marcador
+        resultado = f"{p.nombres[0]}  {m[0]} - {m[1]}  {p.nombres[1]}"
+        self.fin_lineas = [(resultado, "white")]
+        if self.modo == "historia":
+            self.fin_historia(ganador, m)
+        else:
+            self.fin_rapida(ganador, m)
+        self.guardar()
+        if self.modo == "historia" and ganador == 0:     # al ganar, primero lo que dicen después
+            self.abrir_dialogo(RETOS[self.nreto]["despues"], lambda: self.mostrar_fin(True))
+        else:
+            self.mostrar_fin()
+
+    def mostrar_fin(self, limpiar=False):
+        """La pantalla final. limpiar: vuelve a pintar el césped (al venir de un diálogo)."""
+        if limpiar:
+            self.fondo_cesped()
+        self.estado = "fin"
+        self.t_fin = time.monotonic()
+        self.hover = None
+        self.dibujar_fin()
+
+    def fin_rapida(self, ganador, m):
+        e = self.datos["rapida"][self.clave]
+        e["partidas"] += 1
+        e["gf"] += m[0]
+        e["gc"] += m[1]
+        if ganador is None:
+            e["empates"] += 1
+            self.fin_titulo = "¡Empate!"
+        else:
+            e["ganadas" if ganador == 0 else "perdidas"] += 1
+            self.fin_titulo = f"¡Gana {self.partido.nombres[ganador]}!"
+        self.fin_ops = [("Revancha", self.reiniciar_partido), ("Cambiar modo", self.mostrar_rapida),
+                        ("Menú", self.mostrar_menu)]
+
+    def fin_historia(self, ganador, m):
+        r = RETOS[self.nreto]
+        cap = HISTORIA[r["cap"]]
+        lista = self.datos["historia"]["estrellas"]
+        gano = ganador == 0
+        sigue = self.nreto + 1 < len(RETOS)
+        if gano:
+            nuevo = lista[self.nreto] == 0                       # la primera vez que lo ganas
+            est = 3 if m[1] <= r["tres"] else 2 if m[1] <= r["dos"] else 1
+            lista[self.nreto] = max(lista[self.nreto], est)
+            self.fin_titulo = "¡Victoria!"
+            self.fin_lineas.append((estrellas_texto(est), ORO))
+            if r["num"] == len(cap["partidos"]):                 # la final del capítulo
+                self.fin_lineas.append((f"¡Habéis ganado la {cap['trofeo']}!", ORO))
+                if sigue and nuevo:
+                    self.fin_lineas.append((f"Nuevo capítulo: {HISTORIA[r['cap'] + 1]['nombre']}", TEXTO_SUAVE))
+            if not sigue:
+                self.fin_lineas.append(("¡Has completado la historia! Ahora reta a tus amigos en partida rápida.",
+                                        TEXTO_SUAVE))
+        else:
+            self.fin_titulo = "¡Empate!" if ganador is None else "Derrota"
+            self.fin_lineas.append(("No pasa nada: inténtalo otra vez.", TEXTO_SUAVE))
+        self.fin_ops = []
+        if gano and sigue:
+            self.fin_ops.append(("Siguiente", lambda: self.empezar_episodio(self.nreto + 1)))
+        self.fin_ops += [("Repetir", self.reiniciar_partido), ("Capítulos", lambda: self.mostrar_mapa(r["cap"]))]
+
+    def dibujar_fin(self):
+        c = self.canvas
+        c.delete("fin")
+        c.delete("pausa")
+        self.botones = []
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill="black", stipple="gray50", outline="", tags="fin")
+        c.create_rectangle(170, 150, 790, 500, fill=PANEL, outline=ORO, width=4, tags="fin")
+        self.texto(CX, 200, self.fin_titulo, 32, "white", tags="fin")
+        y = 252
+        for txt, color in self.fin_lineas:
+            grande = color == "white" or "★" in txt             # el resultado y las estrellas, grandes
+            ident = c.create_text(CX, y, text=txt, fill=color, width=560, justify="center", tags="fin",
+                                  font=(FUENTE, 22 if grande else 12, "bold" if grande else "normal"))
+            caja = c.bbox(ident)
+            y = caja[3] + 22
+        n = len(self.fin_ops)
+        ancho = (560 - 16 * (n - 1)) / n
+        for i, (txt, accion) in enumerate(self.fin_ops):
+            x0 = 200 + i * (ancho + 16)
+            self.boton(x0, 420, x0 + ancho, 472, txt, accion, 15, "fin")
+
+
+# ============================================================== PRINCIPAL
+def main():
+    juego = Juego(leer_usuario())
+    juego.root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
