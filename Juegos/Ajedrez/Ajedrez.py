@@ -9,6 +9,8 @@ Pantalla principal (clic, flechas + Enter, o teclas 1, 2 y 3):
        (Novato, Primer torneo oficial, Volviéndose profesional y Gran Maestro). Los primeros rivales
        cometen muchos errores y los últimos son muy duros. Si acabas la historia, ¡se desbloquea el nivel Maestro!
     3) Aspecto -> eliges el estilo de las piezas y del tablero (con su mesa).
+    Online -> contra otro ordenador de la red: el que crea la partida elige colores, el tiempo de cada uno
+       (puede ser distinto) y el incremento.
 Si cierras a mitad de partida, la tienes en "Continuar partida".
 Al acabar cada partida puedes pulsar "Revisar partida": el ordenador analiza todas las jugadas y te dice
 cuáles fueron las mejores y dónde te equivocaste, como en las páginas de ajedrez.
@@ -1295,11 +1297,12 @@ class Juego:
         d = self.datos
         self.color_humano = d["color"]
         self.nueva_partida()
-        t = TIEMPOS[d["reloj_tu"]]
-        w = None if t is None else float(t)
-        inc = INCREMENTOS[d["reloj_inc"]] if t else 0
-        self.con.enviar("inicio", r=[w, w], inc=inc, c=self.color_humano)
-        self.poner_reloj_online([w, w], inc)
+        tu, rival = TIEMPOS[d["reloj_tu"]], TIEMPOS[d["reloj_rival"]]
+        tu, rival = (None if tu is None else float(tu)), (None if rival is None else float(rival))
+        r = [tu, rival] if self.color_humano == "w" else [rival, tu]        # [blancas, negras]
+        inc = INCREMENTOS[d["reloj_inc"]] if (tu or rival) else 0
+        self.con.enviar("inicio", r=r, inc=inc, c=self.color_humano)
+        self.poner_reloj_online(r, inc)
         self.actualizar_mensaje()
 
     def dejar_online(self, aviso=""):
@@ -1407,9 +1410,10 @@ class Juego:
     def mirar_revancha(self):
         if self.quiero_revancha and self.quiere_revancha:
             self.quiero_revancha = self.quiere_revancha = False
-            self.color_humano = self.rival_color()          # se cambian los colores
+            self.color_humano = self.rival_color()          # se cambian los colores...
             self.nueva_partida()
-            self.poner_reloj_online(self.reloj_base or [None, None], self.inc_base)
+            w, b = self.reloj_base or [None, None]
+            self.poner_reloj_online([b, w], self.inc_base)  # ...y cada uno se lleva su tiempo
             self.actualizar_mensaje()
         elif self.quiero_revancha:
             self.mensaje = "Esperando a que tu rival acepte la revancha..."
@@ -2187,20 +2191,26 @@ class Juego:
         self.pieza(c, "K", 130, 330, 140)
         self.pieza(c, "k", 810, 330, 140)
         self.titulo(470, 52, "PARTIDA ONLINE", ORO, 34)
+        c.create_rectangle(250, 86, 690, 116, fill=PANEL, outline=APAGADO, width=2)     # para que se lea bien
         c.create_text(470, 100, text=f"Tu rival: {self.con.rival}  ·  Tú decides las reglas", fill="#e6e9f5",
                       font=(FUENTE, 13, "bold"))
         x0, x1 = 250, 690
         color = "Blancas" if d["color"] == "w" else "Negras"
         self.item(x0, 140, x1, 180, f"Juegas con:  ◀  {color}  ▶", self.cambiar_color, 14, selector=True)
         n = len(TIEMPOS)
-        self.item(x0, 190, x1, 230, f"Tiempo de cada uno:  ◀  {nombre_tiempo(TIEMPOS[d['reloj_tu']])}  ▶",
+        self.item(x0, 190, x1, 230, f"Tu tiempo:  ◀  {nombre_tiempo(TIEMPOS[d['reloj_tu']])}  ▶",
                   lambda dd: self.cambiar_dato("reloj_tu", n, dd), 14, selector=True)
-        self.item(x0, 240, x1, 280, f"Incremento:  ◀  +{INCREMENTOS[d['reloj_inc']]} s por jugada  ▶" if d["reloj_tu"]
+        self.item(x0, 240, x1, 280, f"Tiempo del rival:  ◀  {nombre_tiempo(TIEMPOS[d['reloj_rival']])}  ▶",
+                  lambda dd: self.cambiar_dato("reloj_rival", n, dd), 14, selector=True)
+        con_reloj = bool(d["reloj_tu"] or d["reloj_rival"])
+        self.item(x0, 290, x1, 330, f"Incremento:  ◀  +{INCREMENTOS[d['reloj_inc']]} s por jugada  ▶" if con_reloj
                   else "Incremento: solo con reloj", lambda dd: self.cambiar_dato("reloj_inc", len(INCREMENTOS), dd),
-                  14, selector=True, activo=bool(d["reloj_tu"]))
-        self.item(x0, 310, x1, 364, "¡EMPEZAR!", lambda dd: self.empezar_online(), 18)
-        self.item(x0, 374, x1, 414, "Cancelar", lambda dd: self.dejar_online(), 14)
-        c.create_text(470, 450, text="Tu rival ve cómo quedan las reglas cuando le des a Empezar.",
+                  14, selector=True, activo=con_reloj)
+        self.item(x0, 350, x1, 404, "¡EMPEZAR!", lambda dd: self.empezar_online(), 18)
+        self.item(x0, 414, x1, 454, "Cancelar", lambda dd: self.dejar_online(), 14)
+        c.create_text(470, 485, text="Tu rival ve cómo quedan las reglas cuando le des a Empezar.",
+                      fill="#c3c8de", font=(FUENTE, 11))
+        c.create_text(470, 508, text="En la revancha se cambian los colores, pero cada uno conserva su tiempo.",
                       fill="#c3c8de", font=(FUENTE, 11))
 
     def dibujar_online_espera(self):
