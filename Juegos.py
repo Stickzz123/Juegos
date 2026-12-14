@@ -995,8 +995,8 @@ class Lanzador:
             if self.entrar_como(cuenta.get("nombre", nombre)) and servidor:
                 self.al_dia(servidor, clave)         # bajar lo más nuevo del servidor
             return
-        if cuenta is None and servidor:              # no está en este ordenador: se busca en el servidor
-            return self.hablar_servidor(servidor, nombre, clave, None)
+        if servidor:        # no está aquí, o la contraseña ha cambiado en otro ordenador: se pregunta al servidor
+            return self.hablar_servidor(servidor, nombre, clave, None, habia_cuenta=cuenta is not None)
         self.avisar("Usuario o contraseña incorrectos.")
 
     def entrar_como(self, nombre, mensaje="Elige un juego", color=None):
@@ -1017,7 +1017,7 @@ class Lanzador:
         self.mostrar_lista(mensaje, color)
         return True
 
-    def hablar_servidor(self, url, nombre, clave, codigo):
+    def hablar_servidor(self, url, nombre, clave, codigo, habia_cuenta=False):
         """Entrar (codigo None) o crear la cuenta en el servidor; si va bien, se guarda la copia
         en este ordenador, se baja el progreso y se entra."""
         crear = codigo is not None
@@ -1040,6 +1040,9 @@ class Lanzador:
             if res is None:
                 return self.avisar("Algo ha fallado al hablar con el servidor. Prueba otra vez.")
             n, token, error, sin_red, sinc = res
+            if sin_red and habia_cuenta:
+                return self.avisar("Usuario o contraseña incorrectos. (Si la cambiaste en otro ordenador, "
+                                   "hace falta internet para entrar con la nueva.)")
             if sin_red:
                 return self.avisar(f"{error} Prueba otra vez en unos segundos." +
                                    ("" if crear else " (Sin internet solo puedes entrar en un ordenador "
@@ -1115,6 +1118,9 @@ class Lanzador:
                     self.poner_subtitulo("Esta cuenta es solo de este ordenador: súbela en Ajustes → Servidor", DORADO)
             elif sin_red:
                 self.poner_subtitulo("Sin internet: juegas igual y se sincroniza la próxima vez", DORADO)
+            elif "incorrectos" in (error or "").lower():
+                self.poner_subtitulo("Tu contraseña cambió en otro ordenador: cierra sesión y entra con la nueva",
+                                     DORADO)
             else:
                 self.poner_subtitulo(f"Sin sincronizar: {error}", ROJO)
         self.en_segundo_plano(trabajo, hecho)
@@ -1237,7 +1243,7 @@ class Lanzador:
             c.coords(self.aj_msg, ANCHO / 2, y0 + 388)
         elif self.aj_tab == "servidor":
             self.ajustes_servidor(c, cx0, cx1, y0)
-        elif self.nube_actual():                     # nombre y contraseña viven en el servidor
+        elif self.nube_actual() and self.aj_tab == "usuario":     # el nombre vive en el servidor
             self.ajustes_en_linea(c, cx0, cx1, y0)
         elif self.aj_tab == "usuario":
             self.ajustes_usuario(c, cx0, cx1, y0)
@@ -1442,7 +1448,7 @@ class Lanzador:
         self.en_segundo_plano(trabajo, hecho)
 
     def ajustes_en_linea(self, c, cx0, cx1, y0):
-        que = "nombre de usuario" if self.aj_tab == "usuario" else "contraseña"
+        que = "nombre de usuario"
         c.create_text(cx0 + 30, y0 + 30, text=f"Cambiar {que}", anchor="w", fill=TEXTO,
                       font=(FUENTE, 15, "bold"))
         c.create_text(ANCHO / 2, y0 + 120, width=cx1 - cx0 - 60, justify="center", fill=TEXTO_SUAVE,
@@ -1510,8 +1516,53 @@ class Lanzador:
             texto += f" {conflictos} no se pudieron mover porque ya existían."
         self.mostrar_ajustes("usuario", texto, conflictos == 0)
 
+    def guardar_clave_servidor(self, actual, nueva, repite):
+        """Cambia la contraseña de una cuenta que está en el servidor (y la copia de este ordenador)."""
+        if self.ocupado or self.sincronizando:
+            return
+        if not actual:
+            return self.aj_avisar("Escribe tu contraseña actual.")
+        if len(nueva) < 4:
+            return self.aj_avisar("La contraseña nueva tiene que tener al menos 4 caracteres.")
+        if nueva != repite:
+            return self.aj_avisar("Las dos contraseñas nuevas no son iguales.")
+        if nueva == actual:
+            return self.aj_avisar("La contraseña nueva es igual que la actual.")
+        datos, nombre, cuenta = self.nube_actual(), self.usuario, self.cuenta_actual()
+
+        def trabajo():
+            return nube.cambiar_clave(datos["url"], nombre, actual, nueva)
+
+        def hecho(res):
+            self.ocupado = False
+            if self.usuario != nombre or self.cuenta_actual() is not cuenta:
+                return
+            n, token, error, sin_red = res or (None, None, "Algo ha fallado. Prueba otra vez.", False)
+            if sin_red:
+                return self.aj_avisar("No hay conexión con el servidor: para cambiar la contraseña hace falta internet.")
+            if error:
+                return self.aj_avisar(error)
+            antes = (cuenta.get("sal"), cuenta.get("clave"), cuenta.get("nube"))
+            cuenta["sal"] = secrets.token_hex(16)
+            cuenta["clave"] = picar(nueva, cuenta["sal"])
+            cuenta["nube"] = {"url": datos["url"], "token": token}
+            try:
+                guardar_usuarios(self.datos)
+            except OSError:
+                cuenta["sal"], cuenta["clave"], cuenta["nube"] = antes
+                return self.aj_avisar("Se cambió en el servidor, pero no he podido guardarla aquí: "
+                                      "entra otra vez con la contraseña nueva.")
+            self.mostrar_ajustes("clave", "Contraseña cambiada en el servidor. En tus otros ordenadores "
+                                          "entra con la nueva.", True)
+
+        self.ocupado = True
+        self.aj_avisar("Cambiando la contraseña en el servidor…", True)
+        self.en_segundo_plano(trabajo, hecho)
+
     def guardar_clave(self):
         actual, nueva, repite = (e.get() for e in self.aj_entradas)
+        if self.nube_actual():
+            return self.guardar_clave_servidor(actual, nueva, repite)
         cuenta = self.cuenta_actual()
         if cuenta is None or not clave_correcta(cuenta, actual):
             return self.aj_avisar("La contraseña actual no es correcta.")

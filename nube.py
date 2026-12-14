@@ -145,6 +145,12 @@ def entrar(url, usuario, clave):
     return autenticar(url, "/entrar", {"usuario": usuario, "clave": clave})
 
 
+def cambiar_clave(url, usuario, actual, nueva):
+    """Cambia la contraseña en el servidor. Devuelve (nombre, token nuevo, error, sin_red):
+    las sesiones anteriores dejan de valer y esta trae la nueva."""
+    return autenticar(url, "/clave", {"usuario": usuario, "actual": actual, "nueva": nueva})
+
+
 def registrar(url, usuario, clave, codigo):
     n, token, error, sin_red = autenticar(url, "/registro", {"usuario": usuario, "clave": clave, "codigo": codigo})
     if error and not sin_red and "existe" in error:

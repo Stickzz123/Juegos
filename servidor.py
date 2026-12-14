@@ -13,6 +13,7 @@ Opciones:
     --proxy              fiarse de la cabecera X-Forwarded-For (solo detrás de Caddy/nginx)
     --cert / --clave     certificado y clave para servir HTTPS directamente
     --carpeta RUTA       dónde guardar los datos (por defecto "datos_servidor")
+    --restablecer USER   pone una contraseña nueva a ese usuario (pregunta cuál) y sale
 
 También funciona en hostings gratis de Python (PythonAnywhere): mira aplicacion_wsgi().
 
@@ -95,10 +96,32 @@ class Almacen:
         self.cerrojo = threading.Lock()
         os.makedirs(os.path.join(carpeta, "archivos"), exist_ok=True)
         self.f_cuentas = os.path.join(carpeta, "cuentas.json")
-        self.cuentas = leer_json(self.f_cuentas, {}).get("usuarios", {})
+        self.cuentas = {}
+        self.visto = None             # fecha de cuentas.json cuando se leyó
+        self.refrescar()
         self.secreto = self.cargar_secreto()
         self.fallos = {}              # clave -> [momentos]
         self.altas = {}               # ip -> [momentos]
+
+    def refrescar(self):
+        """Vuelve a leer cuentas.json si ha cambiado (por ejemplo, si se ha editado a mano o con --restablecer):
+        así no hace falta reiniciar el servidor."""
+        try:
+            fecha = os.stat(self.f_cuentas).st_mtime_ns
+        except OSError:
+            fecha = None
+        if fecha != self.visto:
+            leido = leer_json(self.f_cuentas, {})
+            usuarios = leido.get("usuarios") if isinstance(leido, dict) else None
+            self.cuentas = usuarios if isinstance(usuarios, dict) else {}
+            self.visto = fecha
+
+    def guardar_cuentas(self):
+        escribir_json(self.f_cuentas, {"usuarios": self.cuentas})
+        try:
+            self.visto = os.stat(self.f_cuentas).st_mtime_ns
+        except OSError:
+            self.visto = None
 
     def cargar_secreto(self):
         ruta = os.path.join(self.carpeta, "secreto.key")
@@ -133,18 +156,26 @@ class Almacen:
         return f"{cuerpo}.{firma}"
 
     def usuario_del_token(self, token):
+        """El usuario de una sesión válida. Las sesiones anteriores a un cambio de contraseña ya no valen."""
         try:
             usuario, caduca, firma = token.rsplit(".", 2)
             esperada = hmac.new(self.secreto, f"{usuario}.{caduca}".encode(), "sha256").hexdigest()
-            if hmac.compare_digest(firma, esperada) and int(caduca) > time.time() and usuario in self.cuentas:
+            if not (hmac.compare_digest(firma, esperada) and int(caduca) > time.time()):
+                return None
+            with self.cerrojo:
+                self.refrescar()
+                cuenta = self.cuentas.get(usuario)
+            emitido = int(caduca) - VIDA_TOKEN
+            if isinstance(cuenta, dict) and emitido >= int(cuenta.get("cambio", 0)):
                 return usuario
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, TypeError):
             pass
         return None
 
     # ---- cuentas
     def registrar(self, ip, nombre, clave, codigo):
         with self.cerrojo:
+            self.refrescar()
             if self.bloqueado(self.altas, ip, REGISTROS, VENTANA_REGISTRO):
                 return 429, "Demasiadas cuentas nuevas desde aquí. Prueba más tarde."
             if self.codigo and not hmac.compare_digest(str(codigo or ""), self.codigo):
@@ -161,7 +192,7 @@ class Almacen:
                                             "creado": time.strftime("%Y-%m-%d")}
             self.anotar(self.altas, ip)
             try:
-                escribir_json(self.f_cuentas, {"usuarios": self.cuentas})
+                self.guardar_cuentas()
             except OSError:
                 del self.cuentas[nombre.lower()]
                 return 500, "El servidor no ha podido guardar la cuenta."
@@ -171,6 +202,7 @@ class Almacen:
         """(código, nombre o mensaje). Limita los intentos por IP y por usuario."""
         usuario = str(nombre).lower()
         with self.cerrojo:
+            self.refrescar()
             if (self.bloqueado(self.fallos, "ip:" + ip, INTENTOS * 3, VENTANA)
                     or self.bloqueado(self.fallos, "u:" + usuario, INTENTOS, VENTANA)):
                 return 429, "Demasiados intentos. Espera unos minutos."
@@ -188,6 +220,47 @@ class Almacen:
                 self.anotar(self.fallos, "u:" + usuario)
                 return 401, "Usuario o contraseña incorrectos."
             return 200, cuenta["nombre"]
+
+    def cambiar_clave(self, ip, nombre, actual, nueva):
+        """Cambia la contraseña si la actual es correcta. Las sesiones abiertas dejan de valer
+        (la persona recibe una nueva). Devuelve (código, nombre o mensaje)."""
+        if not isinstance(nueva, str) or not 4 <= len(nueva) <= 200:
+            return 400, "La contraseña nueva tiene que tener al menos 4 caracteres."
+        if nueva == actual:
+            return 400, "La contraseña nueva es igual que la actual."
+        codigo, res = self.comprobar(ip, nombre, actual)      # (también limita los intentos)
+        if codigo != 200:
+            return codigo, res
+        with self.cerrojo:
+            cuenta = self.cuentas.get(str(nombre).lower())
+            if not isinstance(cuenta, dict):
+                return 401, "Usuario o contraseña incorrectos."
+            antes = dict(cuenta)
+            cuenta["sal"] = secrets.token_hex(16)
+            cuenta["clave"] = picar(nueva, cuenta["sal"])
+            cuenta["cambio"] = int(time.time())
+            try:
+                self.guardar_cuentas()
+            except OSError:
+                cuenta.clear()
+                cuenta.update(antes)
+                return 500, "El servidor no ha podido guardar la contraseña."
+            return 200, cuenta["nombre"]
+
+    def restablecer(self, nombre, nueva):
+        """Para quien administra el servidor: pone una contraseña nueva sin saber la anterior.
+        Devuelve True si la cuenta existe."""
+        with self.cerrojo:
+            self.refrescar()
+            cuenta = self.cuentas.get(str(nombre).lower())
+            if not isinstance(cuenta, dict) or not isinstance(nueva, str) or not 4 <= len(nueva) <= 200:
+                return False
+            cuenta["sal"] = secrets.token_hex(16)
+            cuenta["clave"] = picar(nueva, cuenta["sal"])
+            cuenta["cambio"] = int(time.time())
+            self.guardar_cuentas()
+            self.fallos.pop("u:" + str(nombre).lower(), None)
+            return True
 
     # ---- progreso
     def f_archivos(self, usuario):
@@ -319,6 +392,11 @@ def atender(a, metodo, ruta, autorizacion, cuerpo, ip):
         if codigo != 200:
             return error(codigo, res)
         return 200, {"ok": True, "nombre": res, "token": a.crear_token(res.lower())}
+    if ruta == "/clave":
+        codigo, res = a.cambiar_clave(ip, datos.get("usuario"), datos.get("actual"), datos.get("nueva"))
+        if codigo != 200:
+            return error(codigo, res)
+        return 200, {"ok": True, "nombre": res, "token": a.crear_token(res.lower())}
     if ruta == "/sincronizar":
         usuario = a.usuario_del_token(autorizacion[7:] if autorizacion.startswith("Bearer ") else "")
         if usuario is None:
@@ -380,6 +458,24 @@ def crear_servidor(carpeta, codigo, direccion, puerto, proxy=False, cert=None, c
     return servidor, Manejador.almacen
 
 
+def restablecer_desde_consola(carpeta, usuario):
+    """python3 servidor.py --restablecer USUARIO  (pide la contraseña nueva sin enseñarla)."""
+    import getpass
+    almacen = Almacen(carpeta, "")
+    if usuario.lower() not in almacen.cuentas:
+        print(f"No existe el usuario «{usuario}» en {carpeta}.", file=sys.stderr)
+        return 1
+    nueva = getpass.getpass("Contraseña nueva (mínimo 4 caracteres): ")
+    if nueva != getpass.getpass("Repítela: "):
+        print("No son iguales. No he cambiado nada.", file=sys.stderr)
+        return 1
+    if not almacen.restablecer(usuario, nueva):
+        print("La contraseña no vale (de 4 a 200 caracteres).", file=sys.stderr)
+        return 1
+    print(f"Hecho: «{usuario}» ya puede entrar con la contraseña nueva (no hace falta reiniciar el servidor).")
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(description="Servidor de cuentas de Mis juegos")
     p.add_argument("--puerto", type=int, default=PUERTO)
@@ -389,7 +485,11 @@ def main():
     p.add_argument("--cert", default=None)
     p.add_argument("--clave", default=None)
     p.add_argument("--carpeta", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos_servidor"))
+    p.add_argument("--restablecer", metavar="USUARIO", default=None,
+                   help="poner una contraseña nueva a ese usuario (y salir)")
     a = p.parse_args()
+    if a.restablecer:
+        return restablecer_desde_consola(a.carpeta, a.restablecer)
     if not a.codigo:
         print("AVISO: sin --codigo, cualquiera que conozca la dirección puede crear cuentas.", file=sys.stderr)
     servidor, _ = crear_servidor(a.carpeta, a.codigo, a.direccion, a.puerto, a.proxy, a.cert, a.clave)
@@ -403,4 +503,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
