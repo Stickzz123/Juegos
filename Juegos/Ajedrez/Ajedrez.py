@@ -19,6 +19,8 @@ Se abre con:   python3 ajedrez.py --usuario NOMBRE
 Tu progreso se guarda en  partidas/NOMBRE.json  (cada jugada, al acabar y al cerrar).
 
 Controles
+    Online               mientras tu rival piensa, puedes preparar tu jugada (se juega sola al llegar tu turno);
+                         clic derecho la quita
     Clic en una pieza    la selecciona y enseña dónde puede ir
     Clic en un destino   mueve la pieza (al llegar al final, el peón se corona)
     U                    deshacer la última jugada (contra el bot, deshace las dos; en la Historia, 3 veces)
@@ -473,6 +475,37 @@ def texto_reloj(seg):
         m, s = divmod(int(math.ceil(seg)), 60)
         return f"{m}:{s:02d}"
     return f"0:{seg:04.1f}"
+
+
+def destinos_anticipados(t, sq, enroque):
+    """Casillas a las que podría ir la pieza de sq en una jugada anticipada: solo por cómo se mueve,
+    sin mirar qué piezas estorban (cuando le toque, se comprueba si de verdad vale)."""
+    p = t[sq]
+    tipo, blanca = p.upper(), p.isupper()
+    f, c = divmod(sq, 8)
+    res = set()
+    if tipo == "P":
+        paso = -1 if blanca else 1
+        if 0 <= f + paso < 8:
+            res.add((f + paso) * 8 + c)
+            res.update((f + paso) * 8 + c + dc for dc in (-1, 1) if 0 <= c + dc < 8)
+        if f == (6 if blanca else 1):
+            res.add((f + 2 * paso) * 8 + c)
+    elif tipo == "N":
+        res.update(SALTA_CABALLO[sq])
+    elif tipo == "K":
+        res.update(VA_REY[sq])
+        base = 60 if blanca else 4
+        if sq == base:
+            if ("K" if blanca else "k") in enroque:
+                res.add(base + 2)
+            if ("Q" if blanca else "q") in enroque:
+                res.add(base - 2)
+    else:
+        rayos = range(4) if tipo == "R" else range(4, 8) if tipo == "B" else range(8)
+        for i in rayos:
+            res.update(RAYOS[sq][i])
+    return sorted(res)
 
 
 def puede_ganar(t, color):
@@ -1197,6 +1230,7 @@ class Juego:
 
         self.canvas.bind("<Motion>", self.al_mover)
         self.canvas.bind("<ButtonPress-1>", self.al_pulsar)
+        self.canvas.bind("<ButtonPress-3>", self.quitar_anticipada)
         self.root.bind("<KeyPress>", self.al_tecla)
         self.root.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.centrar()
@@ -1251,6 +1285,7 @@ class Juego:
         self.anim = None
         self.fin_pend = None
         self.promocion = None
+        self.premov = None                      # jugada anticipada (online): (desde, hasta) o None
         self.dialogo = None
         self.deshacer_restantes = DESHACER_HISTORIA
         self.reloj = {"w": None, "b": None}     # segundos que le quedan a cada uno (None = sin reloj)
@@ -1516,7 +1551,11 @@ class Juego:
 
     def jugar(self, m, remoto=False):
         lado = self.pos.turno
+        sel = self.seleccion if remoto and self.premov is None else None
         self.hacer(m)
+        if sel is not None and self.pos.tablero[sel] != "." and color_de(self.pos.tablero[sel]) == self.pos.turno:
+            self.seleccion = sel
+            self.destinos = [x for x in self.legales if x[0] == sel]
         if self.reloj[lado] is not None:
             self.reloj[lado] += self.inc            # el incremento: segundos de regalo por jugar
         if self.online and not remoto:              # mi jugada: se la mando al rival (con mi reloj)
@@ -1532,6 +1571,44 @@ class Juego:
             self.terminar(self.fin_pend)
         elif self.turno_bot():
             self.lanzar_bot()
+        elif self.premov is not None and self.humano_juega():
+            self.jugar_anticipada()
+
+    def puede_anticipar(self):
+        """Online, mientras le toca al rival, se puede preparar la jugada siguiente."""
+        return (self.online and self.estado == "jugando" and self.fin_pend is None
+                and self.pos.turno != self.color_humano)
+
+    def jugar_anticipada(self):
+        """Juega la jugada preparada si ahora vale (si corona, a dama). Si no vale, se anula."""
+        d, h = self.premov
+        self.premov = None
+        buenas = [m for m in self.legales if m[0] == d and m[1] == h]
+        if buenas:
+            self.jugar(next((m for m in buenas if m[2] in ("", "q")), buenas[0]))
+        else:
+            self.mensaje = "Tu jugada preparada ya no vale. Tu turno"
+            self.sucio = True
+
+    def clic_anticipada(self, sq):
+        """Clic en el tablero mientras piensa el rival: elegir pieza y destino de la jugada preparada."""
+        t = self.pos.tablero
+        if sq is not None and self.seleccion is not None and sq in {m[1] for m in self.destinos}:
+            self.premov = (self.seleccion, sq)
+            self.seleccion, self.destinos = None, []
+        elif sq is not None and sq != self.seleccion and t[sq] != "." and color_de(t[sq]) == self.color_humano:
+            self.premov = None                  # al elegir otra pieza, la jugada preparada se cambia
+            self.seleccion = sq
+            self.destinos = [(sq, h, "") for h in destinos_anticipados(t, sq, self.pos.enroque)]
+        else:
+            self.seleccion, self.destinos, self.premov = None, [], None
+        self.sucio = True
+
+    def quitar_anticipada(self, e=None):
+        """Clic derecho: quita la jugada preparada (y la pieza elegida para prepararla)."""
+        if self.premov is not None or (self.seleccion is not None and self.puede_anticipar()):
+            self.premov, self.seleccion, self.destinos = None, None, []
+            self.sucio = True
 
     def actualizar(self):
         self.frames += 1
@@ -1642,6 +1719,7 @@ class Juego:
         tipo, dato = res
         self.estado = "fin"
         self.fin_pend = None
+        self.premov, self.seleccion, self.destinos = None, None, []
         self.datos["en_curso"] = None
         if self.movs:
             self.lanzar_analisis()                  # mientras lees el resultado, el ordenador ya analiza
@@ -1902,6 +1980,8 @@ class Juego:
             self.cancelar_corona()
         elif self.estado == "revision":
             self.clic_revision(e.x, e.y)
+        elif self.puede_anticipar():
+            self.clic_anticipada(self.casilla_en(e.x, e.y))
         elif self.humano_juega():
             sq = self.casilla_en(e.x, e.y)
             if sq is None:
@@ -2388,6 +2468,8 @@ class Juego:
             color = e["luz"] if claro else e["osc"]
             if ultima and sq in ultima:
                 color = e["ult"][0 if claro else 1]
+            if not revision and self.premov and sq in self.premov:
+                color = mezclar(e["luz"] if claro else e["osc"], "#d8453a", 0.5)
             if not revision and sq == self.seleccion:
                 color = e["sel"][0 if claro else 1]
             c.create_rectangle(x, y, x + LADO, y + LADO, fill=color, outline="")
@@ -2482,6 +2564,10 @@ class Juego:
                   lambda dd: self.volver_menu(), 10, activo=juego)
         ayuda = "F: girar  ·  Esc: abandonar y salir" if self.online else "U: deshacer  ·  F: girar  ·  Esc: menú"
         c.create_text((x0 + x1) / 2, 600, text=ayuda, fill=TEXTO_SUAVE, font=(FUENTE, 10))
+        if self.premov or self.puede_anticipar():
+            txt = "Preparada  ·  clic derecho: quitarla" if self.premov else "Mientras piensa, prepara tu jugada"
+            c.create_text((x0 + x1) / 2, 620, text=txt, fill="#e59a90" if self.premov else TEXTO_SUAVE,
+                          font=(FUENTE, 10, "bold" if self.premov else "normal"))
 
     def caja_jugador(self, color, y0, y1):
         c = self.canvas
