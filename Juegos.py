@@ -57,6 +57,11 @@ import subprocess
 import sys
 import tkinter as tk
 
+try:
+    import red                      # red.py (junto a este archivo): para jugar en red local
+except ImportError:
+    red = None
+
 # ------------------------------------------------------------------ tus juegos
 # Las categorías en el orden en que salen en la lista
 CATEGORIAS = [("videojuego", "Videojuegos"), ("mesa", "Juegos de mesa"),
@@ -80,7 +85,7 @@ JUEGOS = [
      "descripcion": "Bola 8: contra el bot o 2 jugadores",
      "color": "#17894a", "icono": "billar", "categoria": "mesa"},
     {"nombre": "Ajedrez", "archivo": "Ajedrez/ajedrez.py",
-     "descripcion": "Ajedrez completo: bot de 3 niveles o 2 jugadores",
+     "descripcion": "Ajedrez completo: bot de 3 niveles o 2 jugadores", "online": "ajedrez",
      "color": "#b58863", "icono": "ajedrez", "categoria": "mesa"},
     {"nombre": "Fútbol 2D", "archivo": "Futbol/futbol.py",
      "descripcion": "Fichas y balón: 1v1, 2v2 y modo historia",
@@ -88,6 +93,7 @@ JUEGOS = [
     {"nombre": "Blackjack", "archivo": "Blackjack/blackjack.py",
      "descripcion": "Las 21 con fichas de juguete (sin dinero real)",
      "color": "#c0392b", "icono": "blackjack", "categoria": "casino"},
+    # "online": "clave" -> el juego se puede jugar en red local (sale el botón «Online» en su tarjeta).
     # Ejemplo de cómo añadir otro (quita el # del principio cuando lo tengas):
     # {"nombre": "Mi juego nuevo", "archivo": "MiJuego.py",
     #  "descripcion": "Lo que sea", "color": "#2a9d8f", "icono": "", "categoria": "videojuego"},
@@ -195,7 +201,7 @@ def cargar_usuarios():
     """{"ultimo": nombre, "tema": estilo, "menu_ancho": px, "juegos_ancho": px,
         "usuarios": {nombre en minúsculas: {"nombre", "sal", "clave", "creado", "tema"}}}
     (menu_ancho y juegos_ancho: ancho de las ventanas en píxeles; 0 = el tamaño original)"""
-    datos = {"ultimo": "", "tema": "noche", "menu_ancho": 0, "juegos_ancho": 0, "usuarios": {}}
+    datos = {"ultimo": "", "tema": "noche", "menu_ancho": 0, "juegos_ancho": 0, "ultima_ip": "", "usuarios": {}}
     try:
         with open(ARCHIVO_USUARIOS, encoding="utf-8") as f:
             leido = json.load(f)
@@ -205,6 +211,8 @@ def cargar_usuarios():
             datos["ultimo"] = leido["ultimo"]
         if leido.get("tema") in TEMAS:
             datos["tema"] = leido["tema"]
+        if isinstance(leido.get("ultima_ip"), str) and len(leido["ultima_ip"]) <= 60:
+            datos["ultima_ip"] = leido["ultima_ip"]
         for clave in ("menu_ancho", "juegos_ancho"):
             if type(leido.get(clave)) is int and 0 <= leido[clave] <= 10000:
                 datos[clave] = leido[clave]
@@ -685,9 +693,18 @@ def parchear_tkinter():
     tk.Misc._substitute = sustituir_con_escala
 
 
-def ejecutar_escalado(ruta, usuario, ancho=0):
+def ejecutar_escalado(ruta, usuario, ancho=0, online=None):
     """Abre un juego (este mismo programa lo lanza así) con la ventana redimensionable.
-    'ancho' son los píxeles de ancho con los que se abre (0 = el tamaño original del juego)."""
+    'ancho' son los píxeles de ancho con los que se abre (0 = el tamaño original del juego).
+    'online' = (rol, clave, ip, puerto) si es una partida en red local."""
+    if online:                                       # antes de abrir el juego: sala de espera / conexión
+        rol, clave, ip, puerto = online
+        if red is None:
+            print("Falta red.py junto a Juegos.py", file=sys.stderr)
+            return
+        red.CONEXION = red.sala(clave, usuario, rol, ip, puerto)
+        if red.CONEXION is None:
+            return                                   # se canceló o no se pudo conectar
     try:
         parchear_tkinter()
         Lienzo.ANCHO_INICIAL = ancho
@@ -1348,6 +1365,15 @@ class Lanzador:
         c.create_text(LISTA_ANCHO - 70, 48, text="Jugar" if existe else "No disponible",
                       fill="white" if existe else TEXTO_SUAVE, font=(FUENTE, 11 if existe else 9, "bold"))
 
+        if existe and juego.get("online") and red is not None:       # botón para jugar en red local
+            bo = Lienzo(c, width=96, height=22, bg=TARJETA, highlightthickness=0)
+            fo = redondo(bo, 1, 1, 95, 21, 10, fill=TARJETA_ENCIMA, outline=VERDE, width=2)
+            bo.create_text(48, 11, text="Online", fill=VERDE, font=(FUENTE, 9, "bold"))
+            c.create_window(LISTA_ANCHO - 118, 70, window=bo, anchor="nw")
+            bo.bind("<Enter>", lambda ev: (bo.itemconfigure(fo, fill=BORDE), bo.configure(cursor="hand2")))
+            bo.bind("<Leave>", lambda ev: (bo.itemconfigure(fo, fill=TARJETA_ENCIMA), bo.configure(cursor="")))
+            bo.bind("<ButtonRelease-1>", lambda ev, k=i: self.mostrar_online(k))
+
         # al pasar el ratón por encima, la tarjeta se ilumina
         def encima(_e=None):
             c.itemconfigure(fondo, fill=TARJETA_ENCIMA, outline=color)
@@ -1587,7 +1613,59 @@ class Lanzador:
                     return os.path.join(carpeta, a)
         return os.path.join(carpeta_juegos(), juego["archivo"])
 
-    def jugar(self, i):
+    # ============================================================== ONLINE (red local)
+    def mostrar_online(self, i, mensaje="", ok=False):
+        juego = JUEGOS[i]
+        self.volver = (self.mostrar_online, (i, mensaje, ok))
+        p = self.cambiar_pantalla()
+        c = Lienzo(p, width=ANCHO, height=ALTO, bg=FONDO, highlightthickness=0)
+        c.pack()
+        self.lienzo_on = c
+        fondo_ventana(c)
+        self.pildora(c, 24, 24, 140, 58, "← Volver", self.mostrar_lista, GRIS_BOTON,
+                     GRIS_BOTON_ENCIMA, TEXTO_GRIS, 11)
+        c.create_text(ANCHO / 2 + 2, 112, text=f"{juego['nombre']} online", fill=SOMBRA, font=(FUENTE, 28, "bold"))
+        c.create_text(ANCHO / 2, 110, text=f"{juego['nombre']} online", fill=TEXTO, font=(FUENTE, 28, "bold"))
+        c.create_text(ANCHO / 2, 146, text="Dos ordenadores de la misma red (el mismo wifi o cable)",
+                      fill=TEXTO_SUAVE, font=(FUENTE, 11))
+        cx0, cx1 = 70, ANCHO - 70
+        ancho = cx1 - cx0 - 60
+        # --- crear
+        redondo(c, cx0 + 4, 186, cx1 + 4, 306, 22, fill=SOMBRA, outline="", stipple="gray50")
+        redondo(c, cx0, 180, cx1, 300, 22, fill=PANEL, outline=BORDE, width=2)
+        c.create_text(cx0 + 30, 210, text="1. Crea la partida", anchor="w", fill=TEXTO, font=(FUENTE, 14, "bold"))
+        c.create_text(cx0 + 30, 236, text="Te saldrá una dirección para decírsela a tu compañero.",
+                      anchor="w", fill=TEXTO_SUAVE, font=(FUENTE, 10))
+        self.pildora(c, cx0 + 30, 252, cx1 - 30, 288, "Crear partida",
+                     lambda: self.jugar(i, "anfitrion"), tamano=12)
+        # --- unirse
+        redondo(c, cx0 + 4, 336, cx1 + 4, 516, 22, fill=SOMBRA, outline="", stipple="gray50")
+        redondo(c, cx0, 330, cx1, 510, 22, fill=PANEL, outline=BORDE, width=2)
+        c.create_text(cx0 + 30, 360, text="2. O únete a la de tu compañero", anchor="w", fill=TEXTO,
+                      font=(FUENTE, 14, "bold"))
+        self.e_ip = self.campo(c, cx0 + 30, 388, ancho, "Su dirección (por ejemplo 192.168.1.23)")
+        self.e_ip.insert(0, self.datos.get("ultima_ip", ""))
+        self.pildora(c, cx0 + 30, 454, cx1 - 30, 492, "Unirme", lambda: self.unir_online(i), tamano=12)
+        self.aviso_on = c.create_text(ANCHO / 2, 540, text=mensaje, fill=VERDE if ok else ROJO,
+                                      font=(FUENTE, 10, "bold"), width=ancho, justify="center")
+        c.create_text(24, ALTO - 30, text="Los dos tenéis que abrir el mismo juego  ·  Esc: volver",
+                      anchor="w", fill=TEXTO_SUAVE, font=(FUENTE, 10))
+        self.root.bind("<Escape>", lambda e: self.mostrar_lista())
+        self.root.bind("<Return>", lambda e: self.unir_online(i))
+
+    def unir_online(self, i):
+        direccion = red.separar_direccion(self.e_ip.get())
+        if direccion is None:
+            return self.lienzo_on.itemconfigure(self.aviso_on, fill=ROJO,
+                                                text="Escribe la dirección de tu compañero, por ejemplo 192.168.1.23")
+        self.datos["ultima_ip"] = self.e_ip.get().strip()
+        try:
+            guardar_usuarios(self.datos)
+        except OSError:
+            pass                                     # no pasa nada: solo no se acordará de la dirección
+        self.jugar(i, "invitado", direccion)
+
+    def jugar(self, i, online=None, direccion=None):
         if self.proceso is not None or i >= len(JUEGOS) or self.usuario is None:
             return                                   # ya hay un juego abierto
         juego = JUEGOS[i]
@@ -1597,10 +1675,13 @@ class Lanzador:
             return
         # se abre con el mismo Python que este lanzador, desde la carpeta del juego,
         # y con tu usuario:  python3 TimeBomb.py --usuario NOMBRE
-        self.proceso = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--escalar", ruta,
-                                         "--usuario", self.usuario,
-                                         "--ancho", str(self.datos["juegos_ancho"])],
-                                        cwd=os.path.dirname(ruta))
+        orden = [sys.executable, os.path.abspath(__file__), "--escalar", ruta, "--usuario", self.usuario,
+                 "--ancho", str(self.datos["juegos_ancho"])]
+        if online and juego.get("online") and red is not None:
+            orden += ["--online", online, "--clave", juego["online"]]
+            if direccion:
+                orden += ["--ip", direccion[0], "--puerto", str(direccion[1])]
+        self.proceso = subprocess.Popen(orden, cwd=os.path.dirname(ruta))
         self.root.withdraw()                         # esconder el lanzador mientras juegas
         self.esperar()
 
@@ -1611,15 +1692,18 @@ class Lanzador:
             return
         error = self.proceso.returncode != 0         # el juego ha terminado con un error
         self.proceso = None
-        if error:
-            self.subtitulo.configure(text="El juego se ha cerrado con un error (mira la terminal)", fg=ROJO)
+        texto = "El juego se ha cerrado con un error (mira la terminal)" if error else "Elige un juego"
+        color = ROJO if error else TEXTO_SUAVE
+        if self.volver and self.volver[0] == self.mostrar_online:     # venía de la pantalla online
+            self.mostrar_lista(texto, color)
         else:
-            self.subtitulo.configure(text="Elige un juego", fg=TEXTO_SUAVE)
+            self.subtitulo.configure(text=texto, fg=color)
         self.root.deiconify()
         self.root.lift()
 
     def ejecutar(self):
         self.root.mainloop()
+
 
 def main():
     args = sys.argv[1:]
@@ -1628,9 +1712,15 @@ def main():
             resto = args[2:]
             return resto[resto.index(nombre) + 1] if nombre in resto[:-1] else defecto
         ancho = valor("--ancho", "0")
-        ejecutar_escalado(args[1], valor("--usuario", "invitado"), int(ancho) if ancho.isdigit() else 0)
+        online = None
+        if valor("--online", "") in ("anfitrion", "invitado"):
+            puerto = valor("--puerto", "")
+            online = (valor("--online", ""), valor("--clave", ""), valor("--ip", ""),
+                      int(puerto) if puerto.isdigit() else (red.PUERTO if red else 5050))
+        ejecutar_escalado(args[1], valor("--usuario", "invitado"), int(ancho) if ancho.isdigit() else 0, online)
     else:
         Lanzador().ejecutar()
+
 
 if __name__ == "__main__":
     main()
