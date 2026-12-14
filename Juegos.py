@@ -373,8 +373,8 @@ class Lienzo(_CanvasBase):
     OPCIONES = ("width", "height", "dash", "font")          # lo que hay que escalar
 
     def __init__(self, master=None, cnf=None, **kw):
-        self._dw = self._numero(kw.get("width"), 378.0)
-        self._dh = self._numero(kw.get("height"), 265.0)
+        self._dw = self._lz_numero(kw.get("width"), 378.0)
+        self._dh = self._lz_numero(kw.get("height"), 265.0)
         self._auto = Lienzo.K_FIJA is None
         self._k = 1.0 if self._auto else float(Lienzo.K_FIJA)
         self._ox = self._oy = 0.0
@@ -385,18 +385,18 @@ class Lienzo(_CanvasBase):
         kw["height"] = max(1, int(round(self._dh * self._k)))
         super().__init__(master, cnf or {}, **kw)
         if self._auto:
-            self.bind("<Configure>", self._cambio, add="+")
+            self.bind("<Configure>", self._lz_cambio, add="+")
             try:
                 ventana = self.winfo_toplevel()
                 ventana.resizable(True, True)
                 ventana.minsize(int(self._dw * 0.4), int(self._dh * 0.4))
                 if Lienzo.ANCHO_INICIAL:
-                    self._tam_inicial(ventana, Lienzo.ANCHO_INICIAL)
+                    self._lz_tam_inicial(ventana, Lienzo.ANCHO_INICIAL)
                     Lienzo.ANCHO_INICIAL = 0            # solo la primera vez (el lienzo principal)
             except tk.TclError:
                 pass
 
-    def _tam_inicial(self, ventana, ancho):
+    def _lz_tam_inicial(self, ventana, ancho):
         """Abre la ventana con el ancho elegido en Ajustes (y el alto con la misma forma)."""
         pantalla_w, pantalla_h = ventana.winfo_screenwidth(), ventana.winfo_screenheight()
         w = max(int(self._dw * 0.4), min(int(ancho), pantalla_w - 20))
@@ -409,38 +409,38 @@ class Lienzo(_CanvasBase):
 
     # ---------------------------------------------------------- conversiones
     @staticmethod
-    def _numero(v, defecto):
+    def _lz_numero(v, defecto):
         try:
             return float(v)
         except (TypeError, ValueError):
             return defecto
 
     @staticmethod
-    def _planos(args):
+    def _lz_planos(args):
         """Aplana (x, y, x, y...) o [(x, y), ...] en una sola lista."""
         r = []
         for a in args:
             if isinstance(a, (list, tuple)):
-                r.extend(Lienzo._planos(a))
+                r.extend(Lienzo._lz_planos(a))
             else:
                 r.append(a)
         return r
 
-    def _real(self, pts):
+    def _lz_real(self, pts):
         k, ox, oy = self._k, self._ox, self._oy
         r = list(pts)
         r[0::2] = [v * k + ox for v in pts[0::2]]
         r[1::2] = [v * k + oy for v in pts[1::2]]
         return r
 
-    def _diseno(self, pts):
+    def _lz_diseno(self, pts):
         k, ox, oy = self._k, self._ox, self._oy
         r = list(pts)
         r[0::2] = [(v - ox) / k for v in pts[0::2]]
         r[1::2] = [(v - oy) / k for v in pts[1::2]]
         return r
 
-    def _fuente(self, f):
+    def _lz_fuente(self, f):
         """La fuente con la letra al tamaño real, o None si no se puede escalar."""
         if isinstance(f, str):
             partes = f.split()
@@ -452,10 +452,10 @@ class Lienzo(_CanvasBase):
             return (f[0], tam if f[1] > 0 else -tam) + tuple(f[2:])
         return None
 
-    def _escalar_opcion(self, op, v):
+    def _lz_escalar_opcion(self, op, v):
         k = self._k
         if op == "font":
-            return self._fuente(v)
+            return self._lz_fuente(v)
         if op == "dash":
             if isinstance(v, (tuple, list)) and v and all(isinstance(n, (int, float)) for n in v):
                 return tuple(max(1, round(n * k)) for n in v)
@@ -466,26 +466,26 @@ class Lienzo(_CanvasBase):
             return None
         return n * k if n < 1 else max(1.0, n * k)
 
-    def _opciones(self, kw):
+    def _lz_opciones(self, kw):
         """(opciones con el tamaño real, las de tamaño de diseño que hay que recordar)."""
         if not (kw.keys() & self.OPCIONES):                 # lo normal: nada que escalar
             return kw, None
         nuevo, base = dict(kw), {}
         for op in self.OPCIONES:
             if op in kw:
-                esc = self._escalar_opcion(op, kw[op])
+                esc = self._lz_escalar_opcion(op, kw[op])
                 if esc is not None:
                     nuevo[op], base[op] = esc, kw[op]
         return nuevo, base
 
     # ---------------------------------------------------------- crear elementos
-    def _crear(self, tipo, args, kw):
+    def _lz_crear(self, tipo, args, kw):
         metodo = getattr(_CanvasBase, tipo)
         try:
             if any(isinstance(a, (list, tuple)) for a in args):
-                args = self._planos(args)
-            pts = self._real(args)
-            nuevo, base = self._opciones(kw)
+                args = self._lz_planos(args)
+            pts = self._lz_real(args)
+            nuevo, base = self._lz_opciones(kw)
         except Exception:                                   # nada se rompe por escalar mal
             return metodo(self, *args, **kw)
         item = metodo(self, *pts, **nuevo)
@@ -494,37 +494,37 @@ class Lienzo(_CanvasBase):
         return item
 
     def create_line(self, *a, **kw):
-        return self._crear("create_line", a, kw)
+        return self._lz_crear("create_line", a, kw)
 
     def create_polygon(self, *a, **kw):
-        return self._crear("create_polygon", a, kw)
+        return self._lz_crear("create_polygon", a, kw)
 
     def create_rectangle(self, *a, **kw):
-        return self._crear("create_rectangle", a, kw)
+        return self._lz_crear("create_rectangle", a, kw)
 
     def create_oval(self, *a, **kw):
-        return self._crear("create_oval", a, kw)
+        return self._lz_crear("create_oval", a, kw)
 
     def create_arc(self, *a, **kw):
-        return self._crear("create_arc", a, kw)
+        return self._lz_crear("create_arc", a, kw)
 
     def create_text(self, *a, **kw):
-        return self._crear("create_text", a, kw)
+        return self._lz_crear("create_text", a, kw)
 
     def create_window(self, *a, **kw):
-        return self._crear("create_window", a, kw)
+        return self._lz_crear("create_window", a, kw)
 
     def create_image(self, *a, **kw):
-        return self._crear("create_image", a, kw)
+        return self._lz_crear("create_image", a, kw)
 
     def create_bitmap(self, *a, **kw):
-        return self._crear("create_bitmap", a, kw)
+        return self._lz_crear("create_bitmap", a, kw)
 
     # ---------------------------------------------------------- cambiar y consultar elementos
     def coords(self, tag, *args):
         if not args:
-            return self._diseno(_CanvasBase.coords(self, tag))
-        return _CanvasBase.coords(self, tag, *self._real(self._planos(args)))
+            return self._lz_diseno(_CanvasBase.coords(self, tag))
+        return _CanvasBase.coords(self, tag, *self._lz_real(self._lz_planos(args)))
 
     def move(self, tag, dx, dy):
         return _CanvasBase.move(self, tag, dx * self._k, dy * self._k)
@@ -539,7 +539,7 @@ class Lienzo(_CanvasBase):
 
     def bbox(self, *tags):
         caja = _CanvasBase.bbox(self, *tags)
-        return tuple(self._diseno(list(caja))) if caja else caja
+        return tuple(self._lz_diseno(list(caja))) if caja else caja
 
     def itemconfigure(self, tag, cnf=None, **kw):
         if isinstance(cnf, dict):
@@ -549,7 +549,7 @@ class Lienzo(_CanvasBase):
         if not kw:
             return _CanvasBase.itemconfigure(self, tag)
         try:
-            nuevo, base = self._opciones(kw)
+            nuevo, base = self._lz_opciones(kw)
             if base:
                 for item in _CanvasBase.find_withtag(self, tag):
                     self._base.setdefault(item, {}).update(base)
@@ -569,13 +569,13 @@ class Lienzo(_CanvasBase):
         return _CanvasBase.delete(self, *tags)
 
     def find_overlapping(self, x1, y1, x2, y2):
-        return _CanvasBase.find_overlapping(self, *self._real([x1, y1, x2, y2]))
+        return _CanvasBase.find_overlapping(self, *self._lz_real([x1, y1, x2, y2]))
 
     def find_enclosed(self, x1, y1, x2, y2):
-        return _CanvasBase.find_enclosed(self, *self._real([x1, y1, x2, y2]))
+        return _CanvasBase.find_enclosed(self, *self._lz_real([x1, y1, x2, y2]))
 
     def find_closest(self, x, y, halo=None, start=None):
-        x, y = self._real([x, y])
+        x, y = self._lz_real([x, y])
         return _CanvasBase.find_closest(self, x, y, None if halo is None else halo * self._k, start)
 
     # ---------------------------------------------------------- el tamaño del propio lienzo
@@ -590,13 +590,13 @@ class Lienzo(_CanvasBase):
             kw, cnf = dict(cnf, **kw), None
         if cnf is None and ("width" in kw or "height" in kw):
             if "width" in kw:
-                self._dw = self._numero(kw["width"], self._dw)
+                self._dw = self._lz_numero(kw["width"], self._dw)
                 kw["width"] = max(1, int(round(self._dw * self._k)))
             if "height" in kw:
-                self._dh = self._numero(kw["height"], self._dh)
+                self._dh = self._lz_numero(kw["height"], self._dh)
                 kw["height"] = max(1, int(round(self._dh * self._k)))
             if self._auto:
-                self.after_idle(self._medir)
+                self.after_idle(self._lz_medir)
         if cnf is not None:
             return _CanvasBase.configure(self, cnf)
         return _CanvasBase.configure(self, **kw)
@@ -612,32 +612,32 @@ class Lienzo(_CanvasBase):
     pack = pack_configure
 
     # ---------------------------------------------------------- seguir a la ventana
-    def _borde(self):
+    def _lz_borde(self):
         try:
             return int(str(self.cget("highlightthickness"))) + int(str(self.cget("borderwidth")))
         except (tk.TclError, ValueError):
             return 0
 
-    def _medir(self):
-        self._ajustar(tk.Misc.winfo_width(self), tk.Misc.winfo_height(self))
+    def _lz_medir(self):
+        self._lz_ajustar(tk.Misc.winfo_width(self), tk.Misc.winfo_height(self))
 
-    def _cambio(self, e):
+    def _lz_cambio(self, e):
         self._pendiente = (e.width, e.height)
         if self._espera is None:                    # junta los cambios seguidos (al arrastrar el borde)
-            self._espera = self.after(16, self._aplicar_pendiente)
+            self._espera = self.after(16, self._lz_aplicar_pendiente)
 
-    def _aplicar_pendiente(self):
+    def _lz_aplicar_pendiente(self):
         self._espera = None
-        self._ajustar(*self._pendiente)
+        self._lz_ajustar(*self._pendiente)
 
-    def _ajustar(self, ancho, alto):
-        ancho, alto = ancho - 2 * self._borde(), alto - 2 * self._borde()
+    def _lz_ajustar(self, ancho, alto):
+        ancho, alto = ancho - 2 * self._lz_borde(), alto - 2 * self._lz_borde()
         if ancho < 8 or alto < 8:
             return
         k = min(ancho / self._dw, alto / self._dh)
-        self._reescalar(k, (ancho - self._dw * k) / 2, (alto - self._dh * k) / 2)
+        self._lz_reescalar(k, (ancho - self._dw * k) / 2, (alto - self._dh * k) / 2)
 
-    def _reescalar(self, k, ox, oy):
+    def _lz_reescalar(self, k, ox, oy):
         k0, ox0, oy0 = self._k, self._ox, self._oy
         if abs(k - k0) < 1e-6 and abs(ox - ox0) < 0.5 and abs(oy - oy0) < 0.5:
             return
@@ -646,7 +646,7 @@ class Lienzo(_CanvasBase):
         _CanvasBase.scale(self, "all", ox0, oy0, k / k0, k / k0)
         _CanvasBase.move(self, "all", ox - ox0, oy - oy0)
         for item, base in list(self._base.items()):
-            nuevo = {op: self._escalar_opcion(op, v) for op, v in base.items()}
+            nuevo = {op: self._lz_escalar_opcion(op, v) for op, v in base.items()}
             nuevo = {op: v for op, v in nuevo.items() if v is not None}
             try:
                 _CanvasBase.itemconfigure(self, item, **nuevo)
