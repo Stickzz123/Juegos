@@ -73,13 +73,14 @@ def pedir(url, ruta, datos, token=None):
 
 
 def autenticar(url, ruta, datos):
-    """Entrar o registrar. Devuelve (nombre, token, error)."""
+    """Entrar o registrar. Devuelve (nombre, token, error, sin_red);
+    sin_red es True si no se ha podido llegar al servidor (no hay internet o está apagado)."""
     if not url_permitida(url):
-        return None, None, "Por internet hace falta una dirección https:// (si no, la contraseña no va protegida)."
+        return None, None, "Por internet hace falta una dirección https:// (si no, la contraseña no va protegida).", False
     codigo, r = pedir(url, ruta, datos)
     if codigo == 200 and r.get("ok") and r.get("token"):
-        return r.get("nombre", datos.get("usuario", "")), r["token"], None
-    return None, None, r.get("error", "No ha funcionado.")
+        return r.get("nombre", datos.get("usuario", "")), r["token"], None, False
+    return None, None, r.get("error", "No ha funcionado."), codigo == 0 or codigo >= 500
 
 
 def entrar(url, usuario, clave):

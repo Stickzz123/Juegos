@@ -12,10 +12,10 @@ MIS JUEGOS  -  lanzador con usuarios
 3) En "Ajustes" puedes elegir el estilo de fondo (6 estilos), el tamaño en píxeles del menú
    y de los juegos, cambiar tu nombre de usuario (tu progreso en los juegos se va con él)
    y cambiar tu contraseña.
-4) "Cuenta en línea" (en la pantalla de entrar): tu cuenta vive en un servidor (servidor.py,
-   mira GUIA_SERVIDOR.md) y tu progreso se sube al cerrar cada juego y se baja al entrar,
-   así que puedes jugar desde cualquier ordenador. Sin internet entras igual y se sincroniza
-   la próxima vez.
+4) Las cuentas viven en el servidor del grupo (SERVIDOR, aquí abajo; mira GUIA_SERVIDOR.md):
+   entras con tu usuario desde cualquier ordenador, tu progreso se baja al entrar y se sube
+   al cerrar cada juego. Para crear una cuenta hace falta el código del grupo. Sin internet
+   entras igual (en un ordenador donde ya hayas entrado) y se sincroniza la próxima vez.
 
 Cómo usarlo:
     Guarda este archivo y, al lado, la carpeta con tus juegos (cada juego en su carpeta):
@@ -869,6 +869,13 @@ class Lanzador:
         return self.datos["usuarios"].get((self.usuario or "").lower())
 
     # ============================================================== ENTRAR / CREAR CUENTA
+    # Con SERVIDOR puesto, las cuentas viven en el servidor del grupo: entras con tu usuario
+    # desde cualquier ordenador y tu progreso te sigue. Aquí se guarda una copia (con la
+    # contraseña picada) para poder entrar y jugar también sin internet.
+    def servidor(self):
+        """La dirección del servidor de cuentas, o None si no hay (todo queda en este ordenador)."""
+        return nube.limpiar_url(SERVIDOR) if nube is not None else None
+
     def mostrar_entrar(self, crear=False):
         self.volver = (self.mostrar_entrar, (crear,))
         p = self.cambiar_pantalla()
@@ -878,6 +885,7 @@ class Lanzador:
         c.pack()
         self.lienzo_login = c
         fondo_ventana(c)
+        servidor = self.servidor()
 
         # fila con los iconos de los juegos
         n = min(len(JUEGOS), 5)
@@ -898,12 +906,14 @@ class Lanzador:
         cx0, cx1 = 110, ANCHO - 110
         n_campos = 3 if crear else 2
         y_fin = y0 + 72 + 78 * (n_campos - 1) + 54          # donde acaba la última caja
-        con_nube = nube is not None and not crear
-        y1 = y_fin + (172 if con_nube else 140)
+        y1 = y_fin + 140
         redondo(c, cx0 + 4, y0 + 6, cx1 + 4, y1 + 6, 22, fill=SOMBRA, outline="", stipple="gray50")
         redondo(c, cx0, y0, cx1, y1, 22, fill=PANEL, outline=BORDE, width=2)
-        c.create_text(ANCHO / 2, y0 + 34, text="Crea tu cuenta" if crear else "Entra con tu usuario",
+        c.create_text(ANCHO / 2, y0 + 27, text="Crea tu cuenta" if crear else "Entra con tu usuario",
                       fill=TEXTO, font=(FUENTE, 15, "bold"))
+        if servidor:
+            c.create_text(ANCHO / 2, y0 + 47, text="Tu cuenta sirve en cualquier ordenador",
+                          fill=TEXTO_SUAVE, font=(FUENTE, 9))
 
         ancho = cx1 - cx0 - 60
         y = y0 + 72
@@ -911,10 +921,15 @@ class Lanzador:
         y += 78
         self.e_clave = self.campo(c, cx0 + 30, y, ancho, "Contraseña", True)
         self.t_ver = self.enlace(c, cx1 - 30, y, "Mostrar", self.alternar_clave, anchor="e")
-        self.e_clave2 = None
+        self.e_clave2 = self.e_codigo = None
         if crear:
             y += 78
-            self.e_clave2 = self.campo(c, cx0 + 30, y, ancho, "Repite la contraseña", True)
+            if servidor:                             # repetir contraseña y código del grupo, en una fila
+                mitad = (ancho - 12) / 2
+                self.e_clave2 = self.campo(c, cx0 + 30, y, mitad, "Repite la contraseña", True)
+                self.e_codigo = self.campo(c, cx0 + 30 + mitad + 12, y, mitad, "Código del grupo", True)
+            else:
+                self.e_clave2 = self.campo(c, cx0 + 30, y, ancho, "Repite la contraseña", True)
 
         self.aviso_id = c.create_text(ANCHO / 2, y_fin + 26, text="", fill=ROJO, font=(FUENTE, 10),
                                       width=ancho, justify="center")
@@ -923,9 +938,6 @@ class Lanzador:
         self.enlace(c, ANCHO / 2, y_fin + 120,
                     "Ya tengo cuenta: entrar" if crear else "¿No tienes cuenta? Crea una",
                     lambda: self.mostrar_entrar(not crear), subrayado=True)
-        if con_nube:
-            self.enlace(c, ANCHO / 2, y_fin + 150, "Cuenta en línea (entrar desde otro ordenador)",
-                        self.mostrar_nube, subrayado=True)
 
         c.create_text(24, ALTO - 30, text="Enter: seguir  ·  Esc: salir", anchor="w",
                       fill=TEXTO_SUAVE, font=(FUENTE, 10))
@@ -951,10 +963,13 @@ class Lanzador:
                 e.configure(show="" if self.ver else "•")
 
     def enviar(self):
+        if self.ocupado:                             # ya se está hablando con el servidor
+            return
         nombre = self.e_usuario.get().strip()
         clave = self.e_clave.get()
         clave_min = nombre.lower()
         usuarios = self.datos["usuarios"]
+        servidor = self.servidor()
         if self.creando:
             if not nombre_valido(nombre):
                 return self.avisar("El usuario tiene que tener de 3 a 16 letras, números, _ o - (sin espacios).")
@@ -964,32 +979,146 @@ class Lanzador:
                 return self.avisar("La contraseña tiene que tener al menos 4 caracteres.")
             if clave != self.e_clave2.get():
                 return self.avisar("Las dos contraseñas no son iguales.")
+            if servidor:                             # la cuenta se crea en el servidor
+                codigo = self.e_codigo.get().strip()
+                if not codigo:
+                    return self.avisar("Escribe el código del grupo (te lo da quien montó el servidor).")
+                return self.hablar_servidor(servidor, nombre, clave, codigo)
             sal = secrets.token_hex(16)
             usuarios[clave_min] = {"nombre": nombre, "sal": sal, "clave": picar(clave, sal),
                                    "creado": datetime.date.today().isoformat(), "tema": TEMA_ACTUAL}
-        else:
-            cuenta = usuarios.get(clave_min)
-            if not nombre or not clave:
-                return self.avisar("Escribe tu usuario y tu contraseña.")
-            if cuenta is None or not clave_correcta(cuenta, clave):
-                return self.avisar("Usuario o contraseña incorrectos.")
-            nombre = cuenta.get("nombre", nombre)
-            if cuenta.get("tema") in TEMAS:             # cada usuario tiene su estilo de fondo
-                aplicar_tema(cuenta["tema"])
-                self.root.configure(bg=FONDO)
+            return self.entrar_como(nombre)
+        if not nombre or not clave:
+            return self.avisar("Escribe tu usuario y tu contraseña.")
+        cuenta = usuarios.get(clave_min)
+        if isinstance(cuenta, dict) and clave_correcta(cuenta, clave):
+            if self.entrar_como(cuenta.get("nombre", nombre)) and servidor:
+                self.al_dia(servidor, clave)         # bajar lo más nuevo del servidor
+            return
+        if cuenta is None and servidor:              # no está en este ordenador: se busca en el servidor
+            return self.hablar_servidor(servidor, nombre, clave, None)
+        self.avisar("Usuario o contraseña incorrectos.")
+
+    def entrar_como(self, nombre, mensaje="Elige un juego", color=None):
+        """Guarda quién ha entrado y enseña la lista de juegos. Devuelve False si no ha podido."""
+        cuenta = self.datos["usuarios"].get(nombre.lower(), {})
+        if cuenta.get("tema") in TEMAS:              # cada usuario tiene su estilo de fondo
+            aplicar_tema(cuenta["tema"])
+            self.root.configure(bg=FONDO)
         self.datos["ultimo"] = nombre
         self.datos["tema"] = TEMA_ACTUAL
         try:
             guardar_usuarios(self.datos)
         except OSError:
-            return self.avisar("No he podido guardar usuarios.json en esta carpeta.")
+            self.avisar("No he podido guardar usuarios.json en esta carpeta.")
+            return False
         self.usuario = nombre
         self.filtro = "todos"
-        if self.nube_actual():                      # cuenta en línea: bajar lo más nuevo
-            self.mostrar_lista("Sincronizando tu progreso…")
-            self.sincronizar()
-        else:
-            self.mostrar_lista()
+        self.mostrar_lista(mensaje, color)
+        return True
+
+    def hablar_servidor(self, url, nombre, clave, codigo):
+        """Entrar (codigo None) o crear la cuenta en el servidor; si va bien, se guarda la copia
+        en este ordenador, se baja el progreso y se entra."""
+        crear = codigo is not None
+        otros = self.otros_usuarios(nombre)
+        base = carpeta_juegos()
+
+        def trabajo():
+            if crear:
+                n, token, error, sin_red = nube.registrar(url, nombre, clave, codigo)
+            else:
+                n, token, error, sin_red = nube.entrar(url, nombre, clave)
+            if error:
+                return None, None, error, sin_red, None
+            return n, token, None, False, nube.sincronizar(url, token, base, n, otros)
+
+        def hecho(res):
+            self.ocupado = False
+            if self.usuario is not None:             # mientras tanto ya ha entrado alguien
+                return
+            if res is None:
+                return self.avisar("Algo ha fallado al hablar con el servidor. Prueba otra vez.")
+            n, token, error, sin_red, sinc = res
+            if sin_red:
+                return self.avisar("No puedo conectar con el servidor: " +
+                                   ("para crear la cuenta hace falta internet." if crear else
+                                    "mira tu internet. (Sin internet solo puedes entrar en un ordenador "
+                                    "donde ya hayas entrado antes.)"))
+            if error:
+                return self.avisar(error)
+            if not nombre_valido(n or ""):
+                n = nombre
+            usuarios = self.datos["usuarios"]
+            copia = json.loads(json.dumps(self.datos))
+            cuenta = usuarios.get(n.lower())
+            if not isinstance(cuenta, dict):
+                cuenta = {"creado": datetime.date.today().isoformat(), "tema": TEMA_ACTUAL}
+            sal = secrets.token_hex(16)               # copia para entrar sin internet
+            cuenta.update(nombre=n, sal=sal, clave=picar(clave, sal), nube={"url": url, "token": token})
+            usuarios[n.lower()] = cuenta
+            subidos, bajados, err = sinc
+            if err:
+                ok = self.entrar_como(n, f"Has entrado, pero sin sincronizar: {err}", ROJO)
+            elif bajados:
+                ok = self.entrar_como(n, f"Tu progreso ya está aquí ({bajados} archivo(s))", VERDE)
+            else:
+                ok = self.entrar_como(n, "Cuenta creada: ya puedes entrar desde cualquier ordenador"
+                                      if crear else "Elige un juego", VERDE if crear else None)
+            if not ok:
+                self.datos = copia
+
+        self.ocupado = True
+        self.avisar("Conectando con el servidor…", TEXTO_SUAVE)
+        self.en_segundo_plano(trabajo, hecho)
+
+    def al_dia(self, url, clave):
+        """Después de entrar con la copia de este ordenador: se renueva la sesión con el servidor
+        y se sincroniza el progreso (en segundo plano; mientras tanto no se puede abrir un juego).
+        Sin internet no pasa nada: se juega igual y se sincroniza la próxima vez."""
+        if self.sincronizando:
+            return
+        nombre = self.usuario
+        cuenta = self.cuenta_actual()
+        otros = self.otros_usuarios(nombre)
+        base = carpeta_juegos()
+        en_linea = isinstance(cuenta.get("nube"), dict)
+        self.sincronizando = True
+        if en_linea:
+            self.poner_subtitulo("Sincronizando tu progreso…", TEXTO_SUAVE)
+
+        def trabajo():
+            _, token, error, sin_red = nube.entrar(url, nombre, clave)
+            if error:
+                return None, error, sin_red, None
+            return token, None, False, nube.sincronizar(url, token, base, nombre, otros)
+
+        def hecho(res):
+            self.sincronizando = False
+            token, error, sin_red, sinc = res or (None, "ha fallado.", False, None)
+            if token and self.cuenta_actual() is cuenta:
+                cuenta["nube"] = {"url": url, "token": token}
+                try:
+                    guardar_usuarios(self.datos)
+                except OSError:
+                    pass
+            if token:
+                subidos, bajados, err = sinc
+                if err:
+                    self.poner_subtitulo(f"Sin sincronizar: {err}", ROJO)
+                elif bajados:
+                    self.poner_subtitulo(f"Progreso puesto al día ({bajados} archivo(s) nuevos)", VERDE)
+                else:
+                    self.poner_subtitulo("Progreso al día", VERDE)
+            elif not en_linea:
+                # una cuenta antigua que solo está en este ordenador (no existe en el servidor)
+                if not sin_red:
+                    self.poner_subtitulo("Esta cuenta es solo de este ordenador: súbela en Ajustes → Servidor", DORADO)
+            elif sin_red:
+                self.poner_subtitulo("Sin internet: juegas igual y se sincroniza la próxima vez", DORADO)
+            else:
+                self.poner_subtitulo(f"Sin sincronizar: {error}", ROJO)
+        self.en_segundo_plano(trabajo, hecho)
 
     def avisar(self, texto, color=None):
         try:
@@ -997,9 +1126,9 @@ class Lanzador:
         except tk.TclError:
             pass                                     # esa pantalla ya no está
 
-    # ============================================================== CUENTA EN LÍNEA
+    # ============================================================== SINCRONIZAR EL PROGRESO
     def nube_actual(self):
-        """{"url", "token"} si el usuario que ha entrado tiene cuenta en línea; si no, None."""
+        """{"url", "token"} si el usuario que ha entrado tiene la cuenta en el servidor; si no, None."""
         datos = (self.cuenta_actual() or {}).get("nube")
         if nube is None or not isinstance(datos, dict) or not datos.get("url") or not datos.get("token"):
             return None
@@ -1039,7 +1168,8 @@ class Lanzador:
             pass                                     # ahora no se ve la lista
 
     def sincronizar(self):
-        """Sube lo más nuevo de aquí y baja lo más nuevo del servidor (en segundo plano)."""
+        """Sube lo más nuevo de aquí y baja lo más nuevo del servidor (en segundo plano).
+        Se usa al cerrar cada juego."""
         datos = self.nube_actual()
         if datos is None or self.sincronizando:
             return
@@ -1053,170 +1183,11 @@ class Lanzador:
             subidos, bajados, error = res or (0, 0, "ha fallado la sincronización.")
             if error:
                 if "sesión" in error.lower():
-                    error += " (por «Cuenta en línea»)"
+                    error += " Cierra sesión y vuelve a entrar."
                 self.poner_subtitulo(f"Sin sincronizar: {error}", ROJO)
             else:
-                self.poner_subtitulo(f"Progreso sincronizado (subidos {subidos}, bajados {bajados})", VERDE)
+                self.poner_subtitulo(f"Progreso guardado en el servidor (subidos {subidos})", VERDE)
         self.en_segundo_plano(lambda: nube.sincronizar(url, token, base, nombre, otros), hecho)
-
-    def mostrar_nube(self, crear=False):
-        """Entrar (o crear) una cuenta que está en el servidor: así entras desde cualquier ordenador."""
-        self.volver = (self.mostrar_nube, (crear,))
-        p = self.cambiar_pantalla()
-        self.creando = crear
-        self.ver = False
-        c = Lienzo(p, width=ANCHO, height=ALTO, bg=FONDO, highlightthickness=0)
-        c.pack()
-        self.lienzo_login = c
-        fondo_ventana(c)
-
-        c.create_text(ANCHO / 2 + 2, 50, text="MIS JUEGOS", fill=SOMBRA, font=(FUENTE, 28, "bold"))
-        c.create_text(ANCHO / 2, 48, text="MIS JUEGOS", fill=TEXTO, font=(FUENTE, 28, "bold"))
-        c.create_text(ANCHO / 2, 82, text="Cuenta en línea: tu progreso en cualquier ordenador",
-                      fill=TEXTO_SUAVE, font=(FUENTE, 11))
-
-        y0 = 108
-        cx0, cx1 = 90, ANCHO - 90
-        fijo = nube.limpiar_url(SERVIDOR)            # el servidor del grupo, ya puesto
-        if fijo:
-            filas = 4 if crear else 2                # (código,) usuario, contraseña(, repetir)
-        else:
-            filas = 4 if crear else 3                # servidor(+código), usuario, contraseña(, repetir)
-        arriba = 82 if fijo else 72
-        y_fin = y0 + arriba + 78 * (filas - 1) + 54
-        y1 = y_fin + 140
-        redondo(c, cx0 + 4, y0 + 6, cx1 + 4, y1 + 6, 22, fill=SOMBRA, outline="", stipple="gray50")
-        redondo(c, cx0, y0, cx1, y1, 22, fill=PANEL, outline=BORDE, width=2)
-        c.create_text(ANCHO / 2, y0 + 34, text="Crea tu cuenta en línea" if crear else "Entra con tu cuenta en línea",
-                      fill=TEXTO, font=(FUENTE, 15, "bold"))
-
-        ancho = cx1 - cx0 - 60
-        y = y0 + arriba
-        self.e_codigo = self.e_servidor = None
-        if fijo:
-            c.create_text(ANCHO / 2, y0 + 58, text="Servidor: " + fijo.split("://", 1)[1],
-                          fill=TEXTO_SUAVE, font=(FUENTE, 10))
-            if crear:
-                self.e_codigo = self.campo(c, cx0 + 30, y, ancho, "Código del grupo (te lo da quien montó el servidor)", True)
-                y += 78
-        elif crear:                                  # servidor y código del grupo, en la misma fila
-            ancho_srv = ancho - 150 - 12
-            self.e_servidor = self.campo(c, cx0 + 30, y, ancho_srv, "Servidor")
-            self.e_codigo = self.campo(c, cx0 + 30 + ancho_srv + 12, y, 150, "Código del grupo", True)
-            y += 78
-        else:
-            self.e_servidor = self.campo(c, cx0 + 30, y, ancho, "Servidor (por ejemplo https://tunombre.pythonanywhere.com)")
-            y += 78
-        self.e_usuario = self.campo(c, cx0 + 30, y, ancho, "Usuario")
-        y += 78
-        self.e_clave = self.campo(c, cx0 + 30, y, ancho, "Contraseña", True)
-        self.t_ver = self.enlace(c, cx1 - 30, y, "Mostrar", self.alternar_clave, anchor="e")
-        self.e_clave2 = None
-        if crear:
-            y += 78
-            self.e_clave2 = self.campo(c, cx0 + 30, y, ancho, "Repite la contraseña", True)
-
-        self.aviso_id = c.create_text(ANCHO / 2, y_fin + 26, text="", fill=ROJO, font=(FUENTE, 10),
-                                      width=ancho, justify="center")
-        self.pildora(c, cx0 + 30, y_fin + 52, cx1 - 30, y_fin + 98,
-                     "Crear cuenta en línea" if crear else "Entrar", self.enviar_nube, tamano=13)
-        self.enlace(c, ANCHO / 2, y_fin + 120,
-                    "Ya tengo cuenta en línea: entrar" if crear else "¿No tienes? Crea una cuenta en línea",
-                    lambda: self.mostrar_nube(not crear), subrayado=True)
-
-        self.pildora(c, 24, ALTO - 46, 140, ALTO - 16, "← Volver", self.mostrar_entrar,
-                     GRIS_BOTON, GRIS_BOTON_ENCIMA, TEXTO_GRIS, 10)
-        self.pildora(c, ANCHO - 112, ALTO - 46, ANCHO - 24, ALTO - 16, "Salir", self.root.destroy,
-                     GRIS_BOTON, GRIS_BOTON_ENCIMA, TEXTO_GRIS, 10)
-
-        self.root.bind("<Return>", lambda e: self.enviar_nube())
-        self.root.bind("<Escape>", lambda e: self.mostrar_entrar())
-        if self.e_servidor is not None and self.datos["servidor"]:   # se acuerda del último servidor
-            self.e_servidor.insert(0, self.datos["servidor"])
-        if self.e_servidor is not None and not self.e_servidor.get():
-            self.e_servidor.focus_set()
-        else:
-            (self.e_codigo or self.e_usuario).focus_set()
-
-    def enviar_nube(self):
-        if self.ocupado:
-            return
-        url = nube.limpiar_url(SERVIDOR if self.e_servidor is None else self.e_servidor.get())
-        nombre = self.e_usuario.get().strip()
-        clave = self.e_clave.get()
-        crear = self.creando
-        if url is None:
-            return self.avisar("Escribe la dirección del servidor, por ejemplo https://tunombre.pythonanywhere.com")
-        if not nube.url_permitida(url):
-            return self.avisar("Por internet hace falta una dirección https:// (si no, la contraseña va sin proteger).")
-        if not nombre or not clave:
-            return self.avisar("Escribe tu usuario y tu contraseña.")
-        codigo = ""
-        if crear:
-            if not nombre_valido(nombre):
-                return self.avisar("El usuario tiene que tener de 3 a 16 letras, números, _ o - (sin espacios).")
-            if len(clave) < 4:
-                return self.avisar("La contraseña tiene que tener al menos 4 caracteres.")
-            if clave != self.e_clave2.get():
-                return self.avisar("Las dos contraseñas no son iguales.")
-            codigo = self.e_codigo.get().strip()
-        # una cuenta solo de este ordenador con ese nombre: se une a la de en línea solo si es de la misma persona
-        local = self.datos["usuarios"].get(nombre.lower())
-        if isinstance(local, dict) and not local.get("nube") and not clave_correcta(local, clave):
-            return self.avisar(f"En este ordenador ya hay una cuenta «{local.get('nombre', nombre)}» con otra "
-                               "contraseña. Entra con ella y ponle la misma contraseña, o usa otro nombre.")
-        otros = self.otros_usuarios(nombre)
-        base = carpeta_juegos()
-
-        def trabajo():
-            if crear:
-                n, token, error = nube.registrar(url, nombre, clave, codigo)
-            else:
-                n, token, error = nube.entrar(url, nombre, clave)
-            if error:
-                return None, None, error, None
-            return n, token, None, nube.sincronizar(url, token, base, n, otros)
-
-        def hecho(res):
-            self.ocupado = False
-            if self.usuario is not None:             # mientras tanto ya ha entrado alguien
-                return
-            if res is None:
-                return self.avisar("Algo ha fallado al hablar con el servidor. Prueba otra vez.")
-            n, token, error, sinc = res
-            if error:
-                return self.avisar(error)
-            if not nombre_valido(n or ""):
-                n = nombre
-            usuarios = self.datos["usuarios"]
-            cuenta = usuarios.get(n.lower())
-            if not isinstance(cuenta, dict):
-                cuenta = {"creado": datetime.date.today().isoformat(), "tema": TEMA_ACTUAL}
-            copia = json.loads(json.dumps(self.datos))
-            # la contraseña también se guarda (picada) aquí: sin internet se entra igual
-            sal = secrets.token_hex(16)
-            cuenta.update(nombre=n, sal=sal, clave=picar(clave, sal), nube={"url": url, "token": token})
-            usuarios[n.lower()] = cuenta
-            if cuenta.get("tema") in TEMAS:
-                aplicar_tema(cuenta["tema"])
-                self.root.configure(bg=FONDO)
-            self.datos.update(ultimo=n, servidor=url, tema=TEMA_ACTUAL)
-            try:
-                guardar_usuarios(self.datos)
-            except OSError:
-                self.datos = copia
-                return self.avisar("No he podido guardar usuarios.json en esta carpeta.")
-            self.usuario = n
-            self.filtro = "todos"
-            subidos, bajados, err = sinc
-            if err:
-                self.mostrar_lista(f"Has entrado, pero sin sincronizar: {err}", ROJO)
-            else:
-                self.mostrar_lista(f"Cuenta en línea: subidos {subidos}, bajados {bajados} archivo(s)", VERDE)
-
-        self.ocupado = True
-        self.avisar("Conectando con el servidor…", TEXTO_SUAVE)
-        self.en_segundo_plano(trabajo, hecho)
 
     # ============================================================== AJUSTES
     def mostrar_ajustes(self, pestana=None, mensaje="", ok=False):
@@ -1233,19 +1204,24 @@ class Lanzador:
                      GRIS_BOTON_ENCIMA, TEXTO_GRIS, 11)
         c.create_text(ANCHO / 2 + 2, 42, text="Ajustes", fill=SOMBRA, font=(FUENTE, 26, "bold"))
         c.create_text(ANCHO / 2, 40, text="Ajustes", fill=TEXTO, font=(FUENTE, 26, "bold"))
-        en_linea = "  ·  cuenta en línea" if self.nube_actual() else ""
+        en_linea = "  ·  en el servidor" if self.nube_actual() else ""
         c.create_text(ANCHO / 2, 74, text=f"Usuario: {self.usuario}{en_linea}", fill=DORADO,
                       font=(FUENTE, 12, "bold"))
 
         opciones = [("aspecto", "Aspecto"), ("ventana", "Ventana"), ("usuario", "Usuario"),
                     ("clave", "Contraseña")]
-        x = (ANCHO - (4 * 112 + 3 * 8)) / 2
+        if self.servidor():
+            opciones.append(("servidor", "Servidor"))
+        elif self.aj_tab == "servidor":
+            self.aj_tab = "aspecto"
+        w = 112 if len(opciones) == 4 else 104
+        x = (ANCHO - (len(opciones) * w + (len(opciones) - 1) * 8)) / 2
         for clave, nombre in opciones:
             activa = clave == self.aj_tab
-            self.pildora(c, x, 100, x + 112, 134, nombre, lambda k=clave: self.mostrar_ajustes(k),
+            self.pildora(c, x, 100, x + w, 134, nombre, lambda k=clave: self.mostrar_ajustes(k),
                          AZUL if activa else TARJETA, AZUL_OSC if activa else TARJETA_ENCIMA,
                          "white" if activa else TEXTO_SUAVE, 10)
-            x += 120
+            x += w + 8
 
         cx0, cx1, y0, y1 = 60, ANCHO - 60, 156, ALTO - 66
         redondo(c, cx0 + 4, y0 + 6, cx1 + 4, y1 + 6, 22, fill=SOMBRA, outline="", stipple="gray50")
@@ -1260,6 +1236,8 @@ class Lanzador:
         elif self.aj_tab == "ventana":
             self.ajustes_ventana(c, cx0, cx1, y0)
             c.coords(self.aj_msg, ANCHO / 2, y0 + 388)
+        elif self.aj_tab == "servidor":
+            self.ajustes_servidor(c, cx0, cx1, y0)
         elif self.nube_actual():                     # nombre y contraseña viven en el servidor
             self.ajustes_en_linea(c, cx0, cx1, y0)
         elif self.aj_tab == "usuario":
@@ -1388,14 +1366,90 @@ class Lanzador:
         self.poner_ventana(ANCHO)
         self.mostrar_ajustes("ventana", "Tamaños originales.", True)
 
+    def ajustes_servidor(self, c, cx0, cx1, y0):
+        """Ver si tu cuenta está en el servidor y, si es una cuenta antigua de este ordenador, subirla."""
+        ancho = cx1 - cx0 - 60
+        c.create_text(cx0 + 30, y0 + 30, text="Tu cuenta en el servidor", anchor="w", fill=TEXTO,
+                      font=(FUENTE, 15, "bold"))
+        if self.nube_actual():
+            c.create_text(ANCHO / 2, y0 + 120, width=ancho, justify="center", fill=TEXTO_SUAVE,
+                          font=(FUENTE, 11),
+                          text=f"✔ Tu cuenta está en el servidor del grupo ({self.servidor()}).\n\n"
+                               "Puedes entrar con tu usuario desde cualquier ordenador y tu progreso te sigue.")
+            c.coords(self.aj_msg, ANCHO / 2, y0 + 220)
+            return
+        c.create_text(cx0 + 30, y0 + 64, anchor="nw", width=ancho, fill=TEXTO_SUAVE, font=(FUENTE, 10),
+                      text="Ahora mismo esta cuenta (y su progreso) solo está en este ordenador. Súbela al "
+                           "servidor para poder entrar con ella desde cualquier sitio. Se queda con el "
+                           "mismo nombre y la misma contraseña.")
+        e1 = self.campo(c, cx0 + 30, y0 + 130, ancho, "Tu contraseña", True)
+        e2 = self.campo(c, cx0 + 30, y0 + 208, ancho, "Código del grupo (te lo da quien montó el servidor)", True)
+        self.aj_entradas = [e1, e2]
+        c.coords(self.aj_msg, ANCHO / 2, y0 + 292)
+        self.pildora(c, cx0 + 30, y0 + 318, cx1 - 30, y0 + 362, "Subir mi cuenta al servidor",
+                     self.subir_cuenta, tamano=13)
+        self.aj_accion = self.subir_cuenta
+
+    def subir_cuenta(self):
+        """Crea en el servidor una cuenta antigua de este ordenador (mismo nombre y contraseña)
+        y sube su progreso. Si ese nombre ya está en el servidor con la misma contraseña, se une."""
+        if self.ocupado or self.sincronizando:
+            return
+        clave, codigo = (e.get() for e in self.aj_entradas)
+        codigo = codigo.strip()
+        cuenta, url, nombre = self.cuenta_actual(), self.servidor(), self.usuario
+        if cuenta is None or url is None or not clave_correcta(cuenta, clave):
+            return self.aj_avisar("La contraseña no es correcta.")
+        if not codigo:
+            return self.aj_avisar("Escribe el código del grupo.")
+        otros = self.otros_usuarios(nombre)
+        base = carpeta_juegos()
+
+        def trabajo():
+            n, token, error, sin_red = nube.registrar(url, nombre, clave, codigo)
+            if error and not sin_red and "existe" in error:      # ya está: ¿es la misma persona?
+                n, token, error2, sin_red = nube.entrar(url, nombre, clave)
+                if error2:
+                    error = ("Ese nombre ya lo usa otra cuenta del servidor. Si es tuya, la contraseña "
+                             "tiene que ser la misma que la de aquí.")
+                else:
+                    error = None
+            if error:
+                return None, error, sin_red, None
+            return token, None, False, nube.sincronizar(url, token, base, nombre, otros)
+
+        def hecho(res):
+            self.ocupado = False
+            token, error, sin_red, sinc = res or (None, "Algo ha fallado. Prueba otra vez.", False, None)
+            if self.usuario != nombre:
+                return
+            if sin_red:
+                return self.aj_avisar("No puedo conectar con el servidor: hace falta internet.")
+            if error:
+                return self.aj_avisar(error)
+            cuenta["nube"] = {"url": url, "token": token}
+            try:
+                guardar_usuarios(self.datos)
+            except OSError:
+                del cuenta["nube"]
+                return self.aj_avisar("No he podido guardar usuarios.json en esta carpeta.")
+            subidos, bajados, err = sinc
+            texto = (f"¡Hecho! Tu cuenta ya está en el servidor. Progreso subido: {subidos} archivo(s)."
+                     if not err else f"Cuenta subida, pero el progreso no: {err} Se subirá al cerrar un juego.")
+            self.mostrar_ajustes("servidor", texto, not err)
+
+        self.ocupado = True
+        self.aj_avisar("Subiendo tu cuenta…", True)
+        self.en_segundo_plano(trabajo, hecho)
+
     def ajustes_en_linea(self, c, cx0, cx1, y0):
         que = "nombre de usuario" if self.aj_tab == "usuario" else "contraseña"
         c.create_text(cx0 + 30, y0 + 30, text=f"Cambiar {que}", anchor="w", fill=TEXTO,
                       font=(FUENTE, 15, "bold"))
         c.create_text(ANCHO / 2, y0 + 120, width=cx1 - cx0 - 60, justify="center", fill=TEXTO_SUAVE,
                       font=(FUENTE, 11),
-                      text=f"Esta es una cuenta en línea ({self.nube_actual()['url']}).\n\n"
-                           f"Por ahora la {que} de una cuenta en línea no se puede cambiar desde aquí.")
+                      text=f"Tu cuenta está en el servidor del grupo ({self.nube_actual()['url']}).\n\n"
+                           f"Por ahora la {que} no se puede cambiar desde aquí.")
         c.coords(self.aj_msg, ANCHO / 2, y0 + 220)
 
     def ajustes_usuario(self, c, cx0, cx1, y0):

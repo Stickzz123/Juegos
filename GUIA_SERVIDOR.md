@@ -95,19 +95,18 @@ una dirección de DuckDNS y Caddy para el HTTPS.
 ---
 
 ## Usarlo en el lanzador (todos)
-1. En `Juegos.py`, pantalla de entrada: **Cuenta en línea (entrar desde otro ordenador)**.
-2. Primera vez: **¿No tienes? Crea una cuenta en línea** → servidor (la dirección de arriba), código del grupo,
-   usuario y contraseña. Si ya tenías usuario en ese ordenador, pon el mismo nombre y contraseña y tu progreso se sube.
-3. En otro ordenador: **Cuenta en línea → Entrar** con el mismo servidor, usuario y contraseña. Se baja tu progreso.
+1. Pon la dirección del servidor en `Juegos.py`, en la línea `SERVIDOR = "https://..."` (ya está puesta la del grupo).
+2. Primera vez: **¿No tienes cuenta? Crea una** → usuario, contraseña y el **código del grupo**.
+3. En cualquier otro ordenador: la pantalla normal, **Entrar** con el mismo usuario y contraseña. Se baja tu progreso.
 
-Para probar sin internet, en tu PC: `python servidor.py --codigo prueba` y en el lanzador el servidor `http://localhost:8080`
-(o `http://IP_DE_TU_PC:8080` desde otro ordenador de tu misma wifi).
+Para probar en casa sin el servidor de internet: `python servidor.py --codigo prueba` y en `Juegos.py`
+`SERVIDOR = "http://localhost:8080"`. Con `SERVIDOR = ""` las cuentas quedan solo en cada ordenador, como antes.
 
 ## Cómo se comporta
 - El progreso se sube al cerrar cada juego y se baja al entrar. Si juegas en dos ordenadores, gana el archivo **más nuevo**.
 - Sin internet entras con tu usuario y contraseña normales y juegas igual; se sincroniza la próxima vez.
 - Una cuenta en línea **no puede cambiar de nombre ni de contraseña** desde Ajustes (por ahora).
-- Si la sesión caduca (30 días), vuelve a entrar por "Cuenta en línea".
+- La sesión con el servidor se renueva sola cada vez que entras.
 
 ## Mantenimiento
 - Copia de seguridad: descarga de vez en cuando la carpeta `misjuegos/datos_servidor/`
