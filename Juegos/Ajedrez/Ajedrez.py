@@ -13,7 +13,7 @@ Pantalla principal (clic, flechas + Enter, o teclas 1, 2 y 3):
        (puede ser distinto) y el incremento.
 Si cierras a mitad de partida, la tienes en "Continuar partida".
 Al acabar cada partida puedes pulsar "Revisar partida": el ordenador analiza todas las jugadas y te dice
-cuáles fueron las mejores y dónde te equivocaste, como en las páginas de ajedrez.
+cuáles fueron brillantes (!!), grandes (!) o las mejores, y dónde te equivocaste y por qué, como en las webs.
 
 Se abre con:   python3 ajedrez.py --usuario NOMBRE
 Tu progreso se guarda en  partidas/NOMBRE.json  (cada jugada, al acabar y al cerrar).
@@ -100,17 +100,25 @@ TIEMPOS = [None, 60, 180, 300, 600, 900, 1800]     # segundos de cada reloj (Non
 INCREMENTOS = [0, 1, 2, 3, 5, 10]                   # segundos que se suman al hacer una jugada
 MAX_ANTICIPADAS = 10                    # jugadas que se pueden preparar seguidas en el online
 DESHACER_HISTORIA = 3                   # deshacer permitidos en cada episodio de la historia
-PARAMS_ANALISIS = (3, 0.6, 0)           # cómo analiza la revisión: 3 jugadas, 0,6 s por posición, sin despiste
-FILAS_REV = 13                          # filas de la lista de jugadas en la pantalla de revisión
-# cómo se llama cada tipo de jugada, su color, su marca y lo que se dice de ella
-CATEGORIAS = [("Mejor jugada", "#4caf50", "★", "¡La mejor jugada!"),
-              ("Excelente", "#8bc34a", "!", "Casi la mejor: muy buena jugada."),
-              ("Buena", "#9aa86a", "+", "Una jugada correcta."),
+ANALISIS_PROF = 10                      # la revisión piensa hasta 10 jugadas por delante...
+ANALISIS_TIEMPO = 0.8                   # ...o 0,8 s por posición (lo que llegue antes)
+FILAS_REV = 10                          # filas de la lista de jugadas en la pantalla de revisión
+# cómo se llama cada tipo de jugada, su color, su marca y lo que se dice de ella (como en las webs de ajedrez)
+CATEGORIAS = [("Brillante", "#1baca6", "!!", "¡Brillante! Un sacrificio que además es la mejor jugada."),
+              ("Gran jugada", "#5c8bb0", "!", "¡Gran jugada! Era la única que mantenía la ventaja."),
+              ("Mejor jugada", "#4caf50", "★", "¡La mejor jugada!"),
+              ("Excelente", "#8bc34a", "+", "Casi la mejor: muy buena jugada."),
+              ("Buena", "#9aa86a", "✓", "Una jugada correcta."),
+              ("Libro", "#a88865", "L", "Jugada de libro: teoría de aperturas."),
               ("Imprecisión", "#f7c631", "?!", "Poco precisa: había algo mejor."),
               ("Error", "#e58f2a", "?", "Un error: pierdes ventaja."),
-              ("Grave error", "#ca3431", "??", "¡Un grave error!"),
-              ("Libro", "#a88865", "L", "Jugada de libro: teoría de aperturas.")]
-CAT_LIBRO = 6                           # posición de "Libro" en CATEGORIAS
+              ("Fallo", "#e06c5a", "✗", "El rival se equivocó y no lo aprovechaste."),
+              ("Grave error", "#ca3431", "??", "¡Un grave error!")]
+BRILLANTE, GRAN, MEJOR, EXCELENTE, BUENA, CAT_LIBRO, IMPRECISION, ERROR, FALLO, GRAVE = range(10)
+MALAS = (IMPRECISION, ERROR, FALLO, GRAVE)
+NOMBRE_PIEZA = {"P": "el peón", "N": "el caballo", "B": "el alfil", "R": "la torre", "Q": "la dama", "K": "el rey"}
+FASE = {"N": 1, "B": 1, "R": 2, "Q": 4}          # cuánto "medio juego" queda (24 = todas las piezas)
+PASADO = [0, 10, 15, 25, 40, 65, 100, 0]         # premio a un peón pasado según lo avanzado que está
 # aperturas conocidas: (nombre, jugadas seguidas). Mientras la partida siga una de estas líneas, es "Libro".
 LIBRO_LINEAS = [
     ("Apertura italiana", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 c3d4 c5b4"),
@@ -438,10 +446,24 @@ def precision_jugada(dw):
 
 
 def clasificar(dw, es_mejor):
-    """El tipo de jugada (posición en CATEGORIAS) según lo que se perdió respecto a la mejor."""
+    """El tipo de jugada (de CATEGORIAS) según lo que bajó la probabilidad de ganar respecto a la mejor."""
     if es_mejor:
-        return 0
-    return 1 if dw < 2 else 2 if dw < 5 else 3 if dw < 10 else 4 if dw < 20 else 5
+        return MEJOR
+    return EXCELENTE if dw < 2 else BUENA if dw < 5 else IMPRECISION if dw < 10 else ERROR if dw < 20 else GRAVE
+
+
+def cp_de_puntos(p):
+    """Lo contrario de puntos_victoria: del % de ganar a centésimas de peón."""
+    x = (min(99.9, max(0.1, p)) - 50) / 50
+    return math.log((1 + x) / (1 - x)) / 0.00368208
+
+
+def texto_mate(v):
+    """Si v es un mate: 'mate en N' (N jugadas de quien da mate); si no, None."""
+    if abs(v) <= MATE - 200:
+        return None
+    n = (MATE - abs(v) + 1) // 2
+    return "jaque mate" if n == 0 else f"mate en {n}"
 
 
 def construir_libro(lineas):
@@ -526,6 +548,123 @@ def tablero_con(t, enroque, jugadas):
         perdido = ROQUE_PERDIDO.get(d, "") + ROQUE_PERDIDO.get(h, "")
         enroque = "".join(ch for ch in enroque if ch not in perdido)
     return t, enroque
+
+
+def menor_atacante(t, sq, blancas):
+    """La casilla de la pieza más barata de ese color que ataca sq (o None)."""
+    f, c = sq >> 3, sq & 7
+    pf = f + 1 if blancas else f - 1
+    if 0 <= pf < 8:
+        peon = "P" if blancas else "p"
+        for dc in (-1, 1):
+            if 0 <= c + dc < 8 and t[pf * 8 + c + dc] == peon:
+                return pf * 8 + c + dc
+    caballo = "N" if blancas else "n"
+    for d in SALTA_CABALLO[sq]:
+        if t[d] == caballo:
+            return d
+    mejor, valor = None, INF
+    for i, rayo in enumerate(RAYOS[sq]):
+        for d in rayo:
+            p = t[d]
+            if p == ".":
+                continue
+            if p.isupper() == blancas and p.upper() in (("R", "Q") if i < 4 else ("B", "Q")) and VALOR[p.upper()] < valor:
+                mejor, valor = d, VALOR[p.upper()]
+            break
+    if mejor is not None:
+        return mejor
+    rey = "K" if blancas else "k"
+    return next((d for d in VA_REY[sq] if t[d] == rey), None)
+
+
+def ganancia_cambio(t, sq, blancas):
+    """Lo que gana ese color empezando a comer en sq y siguiendo el cambio entero (0 si no le conviene)."""
+    t = list(t)
+    ganancias, lado = [], blancas
+    objetivo = VALOR[t[sq].upper()] if t[sq] != "." else 0
+    while True:
+        a = menor_atacante(t, sq, lado)
+        if a is None:
+            break
+        ganancias.append(objetivo)
+        objetivo = 20000 if t[a] in "Kk" else VALOR[t[a].upper()]
+        t[sq], t[a] = t[a], "."
+        lado = not lado
+    v = 0
+    for g in reversed(ganancias):
+        v = max(0, g - v)
+    return v
+
+
+def piezas_colgadas(t, color, capturada=0):
+    """Las piezas (no peones) de 'color' que el rival puede ganar comiéndolas: {casilla: material neto}.
+    'capturada' es lo que se acaba de comer: si te devuelven lo mismo, es un cambio, no un regalo."""
+    res = {}
+    for sq, p in enumerate(t):
+        if p == "." or color_de(p) != color or p in "PpKk":
+            continue
+        neto = ganancia_cambio(t, sq, color == "b") - capturada
+        if neto >= 200:
+            res[sq] = neto
+    return res
+
+
+def mayor(colgadas):
+    """(material, casilla) de la pieza colgada que más vale, o (0, None)."""
+    return max(((v, sq) for sq, v in colgadas.items()), default=(0, None))
+
+
+def evaluar_fino(t):
+    """Evaluación más completa que la del bot (para la revisión): material y casillas, el rey distinto en el
+    medio juego y en el final, pareja de alfiles, peones pasados, doblados y aislados, y torres en columnas abiertas."""
+    total, fase = 0, 0
+    peones = {True: [[] for _ in range(8)], False: [[] for _ in range(8)]}
+    alfiles, torres, reyes = {True: 0, False: 0}, [], {}
+    for i, p in enumerate(t):
+        if p == ".":
+            continue
+        tipo, blanca = p.upper(), p.isupper()
+        f, c = i >> 3, i & 7
+        fase += FASE.get(tipo, 0)
+        if tipo == "K":
+            reyes[blanca] = i if blanca else (7 - f) * 8 + c
+            continue
+        if tipo == "P":
+            peones[blanca][c].append(f)
+        elif tipo == "B":
+            alfiles[blanca] += 1
+        elif tipo == "R":
+            torres.append((c, blanca))
+        v = VALOR[tipo] + TABLAS_POS[tipo][i if blanca else (7 - f) * 8 + c]
+        total += v if blanca else -v
+    medio = min(fase, 24) / 24
+    for blanca, idx in reyes.items():
+        v = REY[idx] * medio + REY_FINAL[idx] * (1 - medio)
+        total += v if blanca else -v
+    for blanca in (True, False):
+        signo = 1 if blanca else -1
+        if alfiles[blanca] >= 2:
+            total += 30 * signo
+        mios, suyos = peones[blanca], peones[not blanca]
+        for c in range(8):
+            if not mios[c]:
+                continue
+            if len(mios[c]) > 1:
+                total -= 12 * (len(mios[c]) - 1) * signo
+            vecinas = [cc for cc in (c - 1, c + 1) if 0 <= cc < 8]
+            if not any(mios[cc] for cc in vecinas):
+                total -= 12 * len(mios[c]) * signo
+            for f in mios[c]:                                   # ¿algún peón rival le corta el paso?
+                delante = [ff for cc in [c] + vecinas for ff in suyos[cc]]
+                libre = all(ff >= f for ff in delante) if blanca else all(ff <= f for ff in delante)
+                if libre:
+                    avance = 6 - f if blanca else f - 1
+                    total += PASADO[max(0, min(7, avance))] * (1.5 - 0.5 * medio) * signo
+    for c, blanca in torres:
+        if not peones[blanca][c]:
+            total += (15 if not peones[not blanca][c] else 7) * (1 if blanca else -1)
+    return int(total)
 
 
 def puede_ganar(t, color):
@@ -953,27 +1092,6 @@ class Bot:
                 break
         return mejor
 
-    def mejor_y_valor(self, pos, parar):
-        """Para analizar: la mejor jugada de una posición y su valor visto por quien mueve."""
-        self.parar = parar
-        movs = [m for m in legales(pos) if m[2] in ("", "q")]
-        if not movs:                                            # mate o rey ahogado
-            return None, (-MATE if en_jaque(pos) else 0)
-        self.limite = time.monotonic() + self.tiempo
-        self.nodos = 0
-        movs = self.ordenar(pos, movs)
-        mejor_v, mejor_m = 0, movs[0]
-        for prof in range(1, self.prof_max + 1):
-            try:
-                mejor_v, mejor_m = self.raiz(pos, movs, prof, [])
-            except Tiempo:
-                break
-            movs.remove(mejor_m)
-            movs.insert(0, mejor_m)
-            if abs(mejor_v) > MATE - 100:
-                break
-        return mejor_m, mejor_v
-
     def raiz(self, pos, movs, prof, claves):
         ruido = self.ruido
         mejor_v, mejor_m, alfa = -INF, movs[0], -INF
@@ -1049,33 +1167,266 @@ class Bot:
         return sorted(movs, key=puntos)
 
 
+class Analizador:
+    """El motor de la revisión: más fuerte (y más lento) que el bot. Recuerda posiciones ya vistas, ordena
+    mejor las jugadas, alarga la búsqueda en los jaques y usa una evaluación más fina."""
+
+    def __init__(self, prof_max=ANALISIS_PROF, tiempo=ANALISIS_TIEMPO):
+        self.prof_max, self.tiempo = prof_max, tiempo
+        self.tt = {}                    # posición -> (profundidad, valor, tipo, mejor jugada)
+        self.killers = {}               # jugadas tranquilas que cortaron la búsqueda, por altura
+        self.historia = {}              # lo bien que han ido antes las jugadas (desde, hasta)
+        self.parar, self.limite, self.nodos, self.prof_iter = None, 0.0, 0, 1
+
+    def vigilar(self):
+        self.nodos += 1
+        if self.nodos & 255 == 0 and (time.monotonic() > self.limite or self.parar.is_set()):
+            raise Tiempo()
+
+    def ordenar(self, pos, movs, tt_m, ply):
+        t, killers = pos.tablero, self.killers.get(ply, ())
+
+        def puntos(m):
+            if m == tt_m:
+                return 10 ** 7
+            if t[m[1]] != ".":
+                return 10 ** 6 + 10 * VALOR[t[m[1]].upper()] - VALOR[t[m[0]].upper()]
+            if m[2]:
+                return 9 * 10 ** 5 if m[2] == "q" else 0
+            if m in killers:
+                return 8 * 10 ** 5
+            return self.historia.get((m[0], m[1]), 0)
+        return sorted(movs, key=puntos, reverse=True)
+
+    def guardar_tt(self, k, prof, v, tipo, m, ply):
+        if len(self.tt) > 300000:
+            self.tt.clear()
+        if v > MATE - 1000:
+            v += ply
+        elif v < -(MATE - 1000):
+            v -= ply
+        self.tt[k] = (prof, v, tipo, m)
+
+    def buscar(self, pos, prof, alfa, beta, ply):
+        self.vigilar()
+        blancas = pos.turno == "w"
+        jaque = rey_atacado(pos.tablero, blancas)
+        if jaque and ply < 2 * self.prof_iter:
+            prof += 1                                           # en jaque se mira una jugada más
+        if prof <= 0:
+            return self.quietud(pos, alfa, beta, ply, 0)
+        k = clave(pos)
+        e = self.tt.get(k)
+        tt_m = None
+        if e:
+            ep, ev, tipo, tt_m = e
+            if ep >= prof:
+                ev = ev - ply if ev > MATE - 1000 else ev + ply if ev < -(MATE - 1000) else ev
+                if tipo == 0 or (tipo == 1 and ev >= beta) or (tipo == 2 and ev <= alfa):
+                    return ev
+        alfa0, mejor, mejor_m, hubo = alfa, -INF, None, False
+        for m in self.ordenar(pos, pseudo(pos), tt_m, ply):
+            n = aplicar(pos, m)
+            if rey_atacado(n.tablero, blancas):
+                continue
+            if not hubo:
+                v = -self.buscar(n, prof - 1, -beta, -alfa, ply + 1)
+            else:                                               # las demás, primero con ventana estrecha
+                v = -self.buscar(n, prof - 1, -alfa - 1, -alfa, ply + 1)
+                if alfa < v < beta:
+                    v = -self.buscar(n, prof - 1, -beta, -alfa, ply + 1)
+            hubo = True
+            if v > mejor:
+                mejor, mejor_m = v, m
+            if v > alfa:
+                alfa = v
+            if alfa >= beta:
+                if pos.tablero[m[1]] == "." and not m[2]:
+                    ks = self.killers.setdefault(ply, [])
+                    if m not in ks:
+                        ks.insert(0, m)
+                        del ks[2:]
+                    self.historia[(m[0], m[1])] = self.historia.get((m[0], m[1]), 0) + prof * prof
+                break
+        if not hubo:
+            return -(MATE - ply) if jaque else 0
+        self.guardar_tt(k, prof, mejor, 1 if mejor >= beta else 2 if mejor <= alfa0 else 0, mejor_m, ply)
+        return mejor
+
+    def quietud(self, pos, alfa, beta, ply, q):
+        """Solo capturas (y coronar a dama), para no parar en medio de un cambio de piezas."""
+        self.vigilar()
+        est = evaluar_fino(pos.tablero)
+        if pos.turno == "b":
+            est = -est
+        if est >= beta or q >= 8:
+            return est
+        if est > alfa:
+            alfa = est
+        t, blancas = pos.tablero, pos.turno == "w"
+        caps = [m for m in pseudo(pos) if t[m[1]] != "." or m[2] == "q"]
+        caps.sort(key=lambda m: 10 * VALOR[t[m[1]].upper()] - VALOR[t[m[0]].upper()] if t[m[1]] != "." else 9000,
+                  reverse=True)
+        for m in caps:
+            if t[m[1]] != "." and est + VALOR[t[m[1]].upper()] + 200 < alfa:
+                continue                                        # ni comiéndola se llega: no se mira
+            n = aplicar(pos, m)
+            if rey_atacado(n.tablero, blancas):
+                continue
+            v = -self.quietud(n, -beta, -alfa, ply + 1, q + 1)
+            if v >= beta:
+                return v
+            if v > alfa:
+                alfa = v
+        return alfa
+
+    def raiz(self, pos, lista, prof, jugada):
+        """La jugada hecha se mira la primera y con ventana completa: así su valor es exacto."""
+        alfa, mejor_v, mejor_m, vj = -INF, -INF, None, None
+        for i, m in enumerate(lista):
+            n = aplicar(pos, m)
+            if i == 0:
+                v = -self.buscar(n, prof - 1, -INF, INF, 1)
+            else:
+                v = -self.buscar(n, prof - 1, -alfa - 1, -alfa, 1)
+                if v > alfa:
+                    v = -self.buscar(n, prof - 1, -INF, -alfa, 1)
+            if m == jugada:
+                vj = v
+            if v > mejor_v:
+                mejor_v, mejor_m = v, m
+            alfa = max(alfa, v)
+        return mejor_v, mejor_m, vj
+
+    def analizar(self, pos, jugada, parar):
+        """Mejor jugada y su valor, valor de la jugada hecha y si la mejor era la única buena."""
+        self.parar, self.nodos = parar, 0
+        movs = legales(pos)
+        if not movs:
+            return {"mejor": None, "v": -MATE if en_jaque(pos) else 0, "vj": None, "unica": False, "n": 0}
+        e = self.tt.get(clave(pos))
+        orden = self.ordenar(pos, movs, e[3] if e else None, 0)
+        if jugada in orden:
+            orden.remove(jugada)
+            orden.insert(0, jugada)
+        res, hecha, inicio = None, 0, time.monotonic()
+        for prof in range(1, self.prof_max + 1):
+            self.prof_iter = prof
+            self.limite = INF if prof == 1 else inicio + self.tiempo    # la primera vuelta siempre se acaba
+            try:
+                r = self.raiz(pos, orden, prof, jugada)
+            except Tiempo:
+                break
+            res, hecha = r, prof
+            if r[1] != jugada:                                  # la mejor, justo después de la jugada hecha
+                orden.remove(r[1])
+                orden.insert(1 if jugada else 0, r[1])
+            if abs(r[0]) > MATE - 100 and prof >= 3:
+                break
+        mejor_v, mejor_m, vj = res
+        unica = False
+        if jugada == mejor_m and len(movs) > 1:
+            unica = self.es_unica(pos, movs, mejor_m, mejor_v, max(1, hecha - 1))
+        return {"mejor": mejor_m, "v": mejor_v, "vj": vj, "unica": unica, "n": len(movs)}
+
+    def es_unica(self, pos, movs, mejor_m, mejor_v, prof):
+        """True si ninguna otra jugada se queda a menos de 10 puntos de % de ganar de la mejor."""
+        umbral = int(cp_de_puntos(puntos_victoria(mejor_v) - 10))
+        self.limite = time.monotonic() + 0.4
+        try:
+            for m in movs:
+                if m == mejor_m:
+                    continue
+                v = -self.buscar(aplicar(pos, m), prof - 1, -umbral - 1, -umbral, 1)
+                if v > umbral:
+                    return False
+        except Tiempo:
+            return False
+        return True
+
+
+def explicar(cat, pos, m, n, r, extra):
+    """El comentario de una jugada: qué tiene de bueno o qué falla y qué era mejor."""
+    if cat == CAT_LIBRO:
+        return extra["apertura"] or CATEGORIAS[cat][3]
+    if cat == BRILLANTE:
+        return f"¡Brillante! Sacrificas {NOMBRE_PIEZA[n.tablero[extra['sac']].upper()]} y es la mejor jugada."
+    if cat in (GRAN, MEJOR):
+        frase = CATEGORIAS[cat][3]
+        if texto_mate(r["vj"]) and r["vj"] > 0:
+            quedan = (MATE - r["vj"] + 1) // 2 - 1                # jugadas tuyas que faltan para el mate
+            return "¡Jaque mate!" if quedan == 0 else f"{frase} Tienes mate en {quedan}."
+        return frase
+    if cat not in MALAS:
+        return CATEGORIAS[cat][3]
+    partes = []
+    mate_suyo, mate_tuyo = texto_mate(r["vj"]), texto_mate(r["v"])
+    if mate_suyo and r["vj"] < 0:
+        partes.append(f"Permites {mate_suyo}.")
+    elif extra["regalo"][0] >= 200:
+        sq = extra["regalo"][1]
+        partes.append(f"Dejas {NOMBRE_PIEZA[n.tablero[sq].upper()]} de {nombre_casilla(sq)} sin defensa.")
+    elif mate_tuyo and r["v"] > 0:
+        partes.append(f"¡Había {mate_tuyo}!")
+    elif cat == FALLO:
+        partes.append("El rival se equivocó y no lo aprovechas.")
+    if r["mejor"] and r["mejor"] != m:
+        partes.append(f"Mejor era {texto_jugada(pos, r['mejor'], False, False)}.")
+    return " ".join(partes) or CATEGORIAS[cat][3]
+
+
+def clasificar_jugada(i, pos, m, n, r, anterior, movs, apertura):
+    """Elige la categoría de la jugada i (de Brillante a Grave error) y prepara su comentario."""
+    v_mejor = r["v"] if r["vj"] is None else max(r["v"], r["vj"])
+    vj = r["vj"]
+    antes, despues = puntos_victoria(v_mejor), puntos_victoria(vj)
+    es_mejor = m == r["mejor"] or vj >= v_mejor
+    dw = 0.0 if es_mejor else max(0.0, antes - despues)
+    color = pos.turno
+    capturada = VALOR[pos.tablero[m[1]].upper()] if pos.tablero[m[1]] != "." else 0
+    colgadas = piezas_colgadas(n.tablero, color, capturada)
+    ya_estaban = piezas_colgadas(pos.tablero, color)           # las que ya estaban atacadas antes no cuentan
+    regalo = mayor(colgadas)
+    sacrificio = mayor({sq: v for sq, v in colgadas.items() if sq == m[1] or sq not in ya_estaban})
+    extra = {"apertura": apertura, "regalo": regalo, "sac": sacrificio[1]}
+    if apertura:
+        cat, dw = CAT_LIBRO, 0.0
+    else:
+        cat = clasificar(dw, es_mejor)
+        recaptura = i > 0 and m[1] == movs[i - 1][1] and capturada
+        if cat in (MEJOR, EXCELENTE) and sacrificio[0] >= 200 and despues >= 45 and antes < 97:
+            cat = BRILLANTE                                     # regala material... ¡y es lo mejor!
+        elif cat == MEJOR and r["unica"] and antes < 97 and not recaptura and not texto_mate(v_mejor) == "mate en 1":
+            cat = GRAN
+        elif cat in (ERROR, GRAVE) and anterior in (ERROR, GRAVE) and antes >= 60 and despues >= 30:
+            cat = FALLO
+    return {"cat": cat, "dw": dw, "precision": precision_jugada(dw), "mejor": r["mejor"], "color": color,
+            "apertura": apertura, "texto": explicar(cat, pos, m, n, r, extra)}
+
+
 def analizar_partida(posiciones, movs, parar, progreso):
     """Analiza cada jugada de una partida. posiciones[i] es la posición antes de la jugada i (y la última, la final).
     Devuelve {'jugadas': [...], 'evals': [...]} o None si se cancela. progreso = [hechas, total] va creciendo."""
-    bot = Bot(PARAMS_ANALISIS)
-    mejores, valores = [], []
+    an = Analizador()
+    datos = []
     progreso[0], progreso[1] = 0, len(posiciones)
-    for pos in posiciones:
-        m, v = bot.mejor_y_valor(pos, parar)
+    for i, pos in enumerate(posiciones):
+        r = an.analizar(pos, movs[i] if i < len(movs) else None, parar)
         if parar.is_set():
             return None
-        mejores.append(m)
-        valores.append(v)
+        datos.append(r)
         progreso[0] += 1
     jugadas, seguidas, en_libro = [], [], True
     for i, m in enumerate(movs):
         seguidas.append(cadena_mov(m))
         apertura = LIBRO.get(" ".join(seguidas)) if en_libro else None
         en_libro = apertura is not None                         # al salirse del libro ya no se vuelve a entrar
-        v_mejor, v_jugada = valores[i], -valores[i + 1]         # los dos vistos por quien movió
-        es_mejor = m == mejores[i] or v_jugada > MATE - 200
-        dw = 0.0 if es_mejor else max(0.0, puntos_victoria(v_mejor) - puntos_victoria(v_jugada))
-        if en_libro:                                            # teoría de aperturas: nunca cuenta como error
-            dw = 0.0
-        jugadas.append({"cat": CAT_LIBRO if en_libro else clasificar(dw, es_mejor), "dw": dw,
-                        "precision": precision_jugada(dw), "mejor": mejores[i], "color": posiciones[i].turno,
-                        "apertura": apertura})
-    evals = [v if pos.turno == "w" else -v for v, pos in zip(valores, posiciones)]      # siempre desde las blancas
+        anterior = jugadas[-1]["cat"] if jugadas else None
+        jugadas.append(clasificar_jugada(i, posiciones[i], m, posiciones[i + 1], datos[i], anterior, movs, apertura))
+    evals = []
+    for r, pos in zip(datos, posiciones):                       # siempre desde las blancas
+        v = r["v"] if r["vj"] is None else max(r["v"], r["vj"])
+        evals.append(v if pos.turno == "w" else -v)
     return {"jugadas": jugadas, "evals": evals}
 
 
@@ -1177,7 +1528,7 @@ def dibujar_marca(c, x, y, cat, r=8):
     """El círculo de color con la marca de una jugada (estrella, !, ?!, ?, ??)."""
     _, color, marca, _ = CATEGORIAS[cat]
     c.create_oval(x - r, y - r, x + r, y + r, fill=color, outline="#1b1b1b")
-    if cat == 0:                                            # la estrella se dibuja a mano
+    if cat == MEJOR:                                        # la estrella se dibuja a mano
         pts = []
         for i in range(10):
             ang = -math.pi / 2 + i * math.pi / 5
@@ -2732,7 +3083,7 @@ class Juego:
         flecha = None
         if listo and k:
             j = res["jugadas"][k - 1]
-            if 3 <= j["cat"] <= 5 and j["mejor"] and j["mejor"] != movs[k - 1]:      # solo si fue imprecisión o peor
+            if j["cat"] in MALAS and j["mejor"] and j["mejor"] != movs[k - 1]:      # solo si fue imprecisión o peor
                 flecha = j["mejor"][:2]
         self.dibujar_tablero(self.pos_an[k], movs[k - 1][:2] if k else None, flecha)
         self.zonas = []
@@ -2756,12 +3107,12 @@ class Juego:
         res, movs = self.analisis, self.movs_an
         x0, x1 = 650, 910
         c.create_rectangle(x0, 60, x1, 110, fill=PANEL, outline=APAGADO, width=2)
-        c.create_rectangle(x0, 118, x1, 248, fill=PANEL, outline=APAGADO, width=2)
+        c.create_rectangle(x0, 118, x1, 284, fill=PANEL, outline=APAGADO, width=2)
         if not listo:
             error = bool(res) and res.get("error")
             c.create_text((x0 + x1) / 2, 85, text="Revisión de la partida", fill=TEXTO, font=(FUENTE, 14, "bold"))
             if error:
-                c.create_text((x0 + x1) / 2, 183, text="No he podido analizar esta partida.", fill=TEXTO, width=230,
+                c.create_text((x0 + x1) / 2, 200, text="No he podido analizar esta partida.", fill=TEXTO, width=230,
                               font=(FUENTE, 12, "bold"))
             else:
                 hecho, total = self.progreso
@@ -2784,22 +3135,22 @@ class Juego:
             for i, col in enumerate(("#fbfaf3", "#2b2926")):                        # cuántas de cada tipo
                 c.create_oval(x1 - 78 + i * 40, 122, x1 - 62 + i * 40, 138, fill=col, outline="#cccccc")
             for cat, (nombre, color, _, _) in enumerate(CATEGORIAS):
-                y = 152 + cat * 15
+                y = 148 + cat * 14
                 dibujar_marca(c, x0 + 18, y, cat, 7)
                 c.create_text(x0 + 34, y, text=nombre, anchor="w", fill=TEXTO, font=(FUENTE, 10))
                 for i, col in enumerate(("w", "b")):
                     n = sum(1 for j in jugadas if j["cat"] == cat and j["color"] == col)
                     c.create_text(x1 - 70 + i * 40, y, text=str(n), fill=TEXTO if n else APAGADO, font=(FUENTE, 11, "bold"))
         # lista de jugadas
-        c.create_rectangle(x0, 258, x1, 538, fill=PANEL, outline=APAGADO, width=2)
-        c.create_text(x0 + 12, 272, text="Jugadas  (usa ← → del teclado)", anchor="w", fill=TEXTO_SUAVE,
+        c.create_rectangle(x0, 292, x1, 512, fill=PANEL, outline=APAGADO, width=2)
+        c.create_text(x0 + 12, 305, text="Jugadas  (usa ← → del teclado)", anchor="w", fill=TEXTO_SUAVE,
                       font=(FUENTE, 10, "bold"))
         if listo:
             pares = (len(movs) + 1) // 2
             elegido = (k - 1) // 2 if k else 0
             primera = max(0, min(elegido - FILAS_REV // 2, pares - FILAS_REV))
             for r in range(primera, min(pares, primera + FILAS_REV)):
-                y = 294 + (r - primera) * 19
+                y = 325 + (r - primera) * 19
                 c.create_text(x0 + 10, y, text=f"{r + 1}.", anchor="w", fill=TEXTO_SUAVE, font=(FUENTE, 10))
                 for lado, (xc, ancho) in enumerate(((x0 + 34, 108), (x0 + 146, 106))):
                     ply = 2 * r + 1 + lado                                          # jugada número 'ply'
@@ -2812,7 +3163,7 @@ class Juego:
                                   font=(FUENTE, 10, "bold"))
                     self.zonas.append((xc, y - 9, xc + ancho, y + 9, ply))
         # el comentario de la jugada que se está viendo
-        c.create_rectangle(x0, 544, x1, 590, fill=PANEL, outline=ORO if listo else APAGADO, width=2)
+        c.create_rectangle(x0, 518, x1, 590, fill=PANEL, outline=ORO if listo else APAGADO, width=2)
         if listo:
             self.comentario_jugada(k, x0, x1)
         self.item(x0, 596, x0 + 72, 632, "◀", lambda dd: self.mover_rev(-1), 14, activo=listo)
@@ -2821,24 +3172,23 @@ class Juego:
 
     def comentario_jugada(self, k, x0, x1):
         c = self.canvas
-        res, movs = self.analisis, self.movs_an
+        res = self.analisis
         if k == 0:
-            c.create_text((x0 + x1) / 2, 567, text="Posición de salida. Pulsa ▶ para ver la primera jugada.",
+            c.create_text((x0 + x1) / 2, 554, text="Posición de salida. Pulsa ▶ para ver la primera jugada.",
                           fill=TEXTO, width=230, justify="center", font=(FUENTE, 10, "bold"))
             return
         j = res["jugadas"][k - 1]
-        nombre, color, _, frase = CATEGORIAS[j["cat"]]
+        nombre, color, _, _ = CATEGORIAS[j["cat"]]
         crudo = res["evals"][k]
-        ev = "jaque mate" if abs(crudo) > MATE - 200 else f"{max(-10, min(10, crudo / 100)):+.1f}".replace(".", ",")
-        c.create_text(x0 + 10, 555, text=f"{(k + 1) // 2}. {self.textos_an[k - 1]}  ·  {nombre}", anchor="w",
-                      fill=color, font=(FUENTE, 11, "bold"))
-        if j["cat"] == CAT_LIBRO:
-            detalle = j["apertura"] or frase
-        elif 2 <= j["cat"] <= 5 and j["mejor"] and j["mejor"] != movs[k - 1]:
-            detalle = f"Mejor era {texto_jugada(self.pos_an[k - 1], j['mejor'], False, False)}"
+        mate = texto_mate(crudo)
+        if mate:
+            ev = mate if mate == "jaque mate" else f"{mate} ({'blancas' if crudo > 0 else 'negras'})"
         else:
-            detalle = frase
-        c.create_text(x0 + 10, 575, text=detalle + ("" if j["cat"] == CAT_LIBRO else f"   Eval {ev}"), anchor="w", fill=TEXTO, font=(FUENTE, 10))
+            ev = f"{max(-10, min(10, crudo / 100)):+.1f}".replace(".", ",")
+        c.create_text(x0 + 10, 531, text=f"{(k + 1) // 2}. {self.textos_an[k - 1]}  ·  {nombre}", anchor="w",
+                      fill=color, font=(FUENTE, 11, "bold"))
+        texto = j["texto"] + ("" if j["cat"] == CAT_LIBRO else f"  (eval {ev})")
+        c.create_text(x0 + 10, 543, text=texto, anchor="nw", width=x1 - x0 - 20, fill=TEXTO, font=(FUENTE, 10))
 
 # ============================================================== PRINCIPAL
 def main():
