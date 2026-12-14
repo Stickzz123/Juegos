@@ -5,10 +5,11 @@ RED  -  conexión entre dos ordenadores de la misma red, para jugar online
 Va en la misma carpeta que Juegos.py. Solo usa la librería estándar de Python (socket, threading).
 
 Cómo funciona
-    1. En el lanzador, un jugador elige "Crear partida" (el anfitrión) y el otro "Unirme" escribiendo
-       la dirección (IP) que le sale al anfitrión.
-    2. El lanzador abre la ventanita de la sala (sala(), más abajo) hasta que los dos están conectados.
-    3. Después abre el juego, que coge la conexión de  red.CONEXION  y se manda mensajes con el otro.
+    1. Dentro del juego hay un botón «Online». Al pulsarlo se abre dialogo(): un jugador elige
+       "Crear partida" (el anfitrión, que decide las reglas) y el otro "Unirme" con la dirección (IP)
+       que le sale al anfitrión.
+    2. Cuando los dos están conectados, dialogo() devuelve una Conexion.
+    3. El juego se manda mensajes con el otro a través de ella.
 
 Cómo lo usa un juego (ejemplo)
     try:
@@ -16,7 +17,7 @@ Cómo lo usa un juego (ejemplo)
     except ImportError:
         red = None
     ...
-    con = red.CONEXION if red else None        # None = se juega sin online
+    con, ip = red.dialogo(self.root, "ajedrez", usuario)   # (None si se cancela)
     if con:
         con.enviar("mov", m="e2e4")            # manda un mensaje {"t": "mov", "m": "e2e4"}
         for msg in con.recibir():              # los mensajes que han llegado (no espera)
@@ -37,8 +38,6 @@ PUERTO = 5050
 VERSION = 1
 LATIDO = 2.0            # cada cuántos segundos se manda un "sigo aquí"
 LIMITE = 12.0           # si pasa tanto sin recibir nada, se da por perdida la conexión
-
-CONEXION = None         # la conexión que deja puesta el lanzador antes de abrir el juego
 
 
 # ============================================================== utilidades
@@ -324,64 +323,112 @@ class Busqueda:
         self.conexion = Conexion(sock, "invitado", str(resp.get("nombre", "Rival"))[:20], sobra)
 
 
-# ============================================================== la ventanita de la sala
-def sala(juego, usuario, modo, ip="", puerto=PUERTO):
-    """Enseña una ventana con lo que pasa ('Esperando...', errores) hasta que haya otro jugador.
-    Devuelve la Conexion, o None si se cancela o falla."""
+# ============================================================== la ventanita de "Online"
+def dialogo(padre, juego, usuario, ip_inicial=""):
+    """Ventana (encima del juego) para crear una partida o unirse a la de otro.
+    Devuelve (conexion, ip_escrita): la conexion es None si se cancela o no se pudo conectar."""
     import tkinter as tk
 
-    FONDO, TEXTO, SUAVE, ORO, ROJO = "#161b36", "#f2f4ff", "#a9b4e6", "#ffd23f", "#ff7a7a"
-    root = tk.Tk()
-    root.title(f"{juego.capitalize()} online")
-    root.configure(bg=FONDO)
-    root.resizable(False, False)
-    ancho, alto = 460, 280
-    x = max(0, (root.winfo_screenwidth() - ancho) // 2)
-    y = max(0, (root.winfo_screenheight() - alto) // 3)
-    root.geometry(f"{ancho}x{alto}+{x}+{y}")
+    FONDO, PANEL, TEXTO, SUAVE = "#161b36", "#222a52", "#f2f4ff", "#a9b4e6"
+    ORO, ROJO, VERDE, AZUL = "#ffd23f", "#ff7a7a", "#4ade80", "#4663e6"
+    top = tk.Toplevel(padre)
+    top.title(f"{juego.capitalize()} online")
+    top.configure(bg=FONDO)
+    top.resizable(False, False)
+    ancho, alto = 460, 380
+    x = padre.winfo_rootx() + max(0, (padre.winfo_width() - ancho) // 2)
+    y = padre.winfo_rooty() + max(0, (padre.winfo_height() - alto) // 3)
+    top.geometry(f"{ancho}x{alto}+{x}+{y}")
+    try:
+        top.transient(padre)
+        top.grab_set()
+    except tk.TclError:
+        pass
+    res = {"conexion": None, "ip": ip_inicial, "busqueda": None}
 
-    titulo = tk.Label(root, text="", bg=FONDO, fg=TEXTO, font=("Helvetica", 16, "bold"))
-    titulo.pack(pady=(24, 6))
-    grande = tk.Label(root, text="", bg=FONDO, fg=ORO, font=("Helvetica", 26, "bold"))
-    grande.pack(pady=(4, 4))
-    estado = tk.Label(root, text="", bg=FONDO, fg=SUAVE, font=("Helvetica", 11), wraplength=ancho - 50,
-                      justify="center")
-    estado.pack(pady=(4, 10), padx=20)
-    resultado = {"conexion": None}
-    busqueda = Busqueda(juego, usuario, modo, ip, puerto)
+    def boton(padre_, texto, comando, color=AZUL):
+        return tk.Button(padre_, text=texto, command=comando, font=("Helvetica", 12, "bold"), relief="flat",
+                         bg=color, fg="white", activebackground=color, activeforeground="white",
+                         padx=18, pady=7, cursor="hand2")
+
+    cuerpo = tk.Frame(top, bg=FONDO)
+    cuerpo.pack(fill="both", expand=True, padx=26, pady=20)
+
+    def limpiar():
+        for w in cuerpo.winfo_children():
+            w.destroy()
 
     def cerrar():
-        busqueda.cancelar()
-        root.destroy()
+        b = res["busqueda"]
+        if b is not None:
+            b.cancelar()
+        top.destroy()
 
-    boton = tk.Button(root, text="Cancelar", command=cerrar, font=("Helvetica", 11, "bold"), relief="flat",
-                      bg="#2b3566", fg=TEXTO, activebackground="#3a4688", activeforeground=TEXTO,
-                      padx=22, pady=5, cursor="hand2")
-    boton.pack(pady=(4, 0))
+    def eleccion(error=""):
+        limpiar()
+        tk.Label(cuerpo, text="Jugar online", bg=FONDO, fg=TEXTO, font=("Helvetica", 18, "bold")).pack()
+        tk.Label(cuerpo, text="Dos ordenadores de la misma red (mismo wifi o cable)", bg=FONDO, fg=SUAVE,
+                 font=("Helvetica", 10)).pack(pady=(2, 14))
+        boton(cuerpo, "Crear partida", crear, AZUL).pack(fill="x")
+        tk.Label(cuerpo, text="Tú decides las reglas y se lo dices a tu compañero", bg=FONDO, fg=SUAVE,
+                 font=("Helvetica", 9)).pack(pady=(2, 14))
+        tk.Label(cuerpo, text="O únete a la partida de tu compañero:", bg=FONDO, fg=TEXTO,
+                 font=("Helvetica", 11, "bold")).pack(anchor="w")
+        entrada = tk.Entry(cuerpo, font=("Helvetica", 14), relief="flat", bg=PANEL, fg=TEXTO,
+                           insertbackground=TEXTO, justify="center")
+        entrada.pack(fill="x", ipady=6, pady=(4, 6))
+        entrada.insert(0, res["ip"])
+        boton(cuerpo, "Unirme", lambda: unirse(entrada), PANEL).pack(fill="x")
+        entrada.bind("<Return>", lambda e: unirse(entrada))
+        tk.Label(cuerpo, text=error, bg=FONDO, fg=ROJO, font=("Helvetica", 10, "bold"), wraplength=ancho - 60,
+                 justify="center").pack(pady=(10, 0))
+        entrada.focus_set()
 
-    if modo == "anfitrion":
-        titulo.configure(text="Has creado la partida")
-        direccion = ip_local() + ("" if puerto == PUERTO else f":{puerto}")
-        grande.configure(text=direccion)
-        estado.configure(text="Dile a tu compañero que escriba esta dirección en «Unirme a una partida».\n"
-                              "Esperando a que se una...")
-    else:
-        titulo.configure(text="Entrando en la partida")
-        grande.configure(text=ip)
-        estado.configure(text="Conectando...")
+    def esperar(titulo, grande, texto):
+        limpiar()
+        tk.Label(cuerpo, text=titulo, bg=FONDO, fg=TEXTO, font=("Helvetica", 16, "bold")).pack(pady=(10, 6))
+        tk.Label(cuerpo, text=grande, bg=FONDO, fg=ORO, font=("Helvetica", 26, "bold")).pack(pady=4)
+        tk.Label(cuerpo, text=texto, bg=FONDO, fg=SUAVE, font=("Helvetica", 11), wraplength=ancho - 60,
+                 justify="center").pack(pady=(4, 14))
+        boton(cuerpo, "Cancelar", cancelar, PANEL).pack()
+        sondear()
+
+    def cancelar():
+        b = res["busqueda"]
+        if b is not None:
+            b.cancelar()
+            res["busqueda"] = None
+        eleccion()
+
+    def crear():
+        res["busqueda"] = Busqueda(juego, usuario, "anfitrion")
+        esperar("Has creado la partida", ip_local(),
+                "Dile a tu compañero que escriba esta dirección en «Unirme».\nEsperando a que se una...")
+
+    def unirse(entrada):
+        texto = entrada.get().strip()
+        d = separar_direccion(texto)
+        if d is None:
+            return eleccion("Escribe la dirección de tu compañero, por ejemplo 192.168.1.23")
+        res["ip"] = texto
+        res["busqueda"] = Busqueda(juego, usuario, "invitado", d[0], d[1])
+        esperar("Entrando en la partida", d[0], "Conectando...")
 
     def sondear():
-        if busqueda.conexion is not None:
-            resultado["conexion"] = busqueda.conexion
-            root.destroy()
-        elif busqueda.error:
-            titulo.configure(text="No ha podido ser", fg=ROJO)
-            estado.configure(text=busqueda.error)
-            boton.configure(text="Cerrar")
+        b = res["busqueda"]
+        if b is None or not top.winfo_exists():
+            return
+        if b.conexion is not None:
+            res["conexion"] = b.conexion
+            top.destroy()
+        elif b.error:
+            res["busqueda"] = None
+            eleccion(b.error)
         else:
-            root.after(120, sondear)
+            top.after(120, sondear)
 
-    root.protocol("WM_DELETE_WINDOW", cerrar)
-    root.after(120, sondear)
-    root.mainloop()
-    return resultado["conexion"]
+    top.protocol("WM_DELETE_WINDOW", cerrar)
+    top.bind("<Escape>", lambda e: cerrar())
+    eleccion()
+    padre.wait_window(top)
+    return res["conexion"], res["ip"]
