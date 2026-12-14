@@ -10,11 +10,15 @@ import ipaddress
 import json
 import os
 import re
+import ssl
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-TIEMPO = 10                  # segundos que se espera al servidor
+TIEMPO = 30                  # segundos que se espera al servidor (si estaba "dormido", tarda en despertar)
+INTENTOS = 2                 # si no contesta, se vuelve a probar una vez
 MAX_ARCHIVOS = 80
 MAX_TEXTO = 1_000_000        # lo más grande que puede ser un archivo de progreso
 
@@ -50,16 +54,68 @@ def url_permitida(url):
     return partes.scheme == "https" or es_local(partes.hostname or "")
 
 
+# ------------------------------------------------------------------ certificados (HTTPS)
+_contexto = None
+
+
+def contexto_ssl():
+    """Las autoridades de confianza para comprobar el HTTPS del servidor.
+    En Windows se cogen las del sistema PERO sin las caducadas: algunos Windows guardan una
+    copia vieja de "ISRG Root X2" (caducó en 2025) y Python se lía con ella y dice
+    "certificate has expired" aunque el certificado del servidor sea bueno.
+    La comprobación sigue siendo completa (nombre del servidor y cadena de confianza)."""
+    global _contexto
+    if _contexto is not None:
+        return _contexto
+    contexto = ssl.create_default_context()
+    if sys.platform == "win32" and hasattr(ssl, "enum_certificates"):
+        try:
+            limpio = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)      # pide certificado y nombre correcto
+            ahora = time.time()
+            vistos = set()
+            for almacen in ("ROOT", "CA"):
+                for der, codificacion, uso in ssl.enum_certificates(almacen):
+                    if codificacion != "x509_asn" or der in vistos:
+                        continue
+                    if uso is not True and ssl.Purpose.SERVER_AUTH.oid not in uso:
+                        continue
+                    vistos.add(der)
+                    prueba = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    try:
+                        prueba.load_verify_locations(cadata=der)
+                        caduca = ssl.cert_time_to_seconds(prueba.get_ca_certs()[0]["notAfter"])
+                    except (ssl.SSLError, ValueError, IndexError, KeyError):
+                        continue
+                    if caduca > ahora:
+                        limpio.load_verify_locations(cadata=der)
+            if limpio.get_ca_certs():
+                contexto = limpio
+        except (OSError, ssl.SSLError, AttributeError):
+            pass                                                # si algo falla, el de siempre
+    _contexto = contexto
+    return contexto
+
+
 # ------------------------------------------------------------------ peticiones
 def pedir(url, ruta, datos, token=None):
-    """POST con JSON. Devuelve (código, dict). Nunca lanza: los fallos de red salen como código 0."""
+    """POST con JSON. Devuelve (código, dict). Nunca lanza: los fallos de red salen como código 0.
+    Si el servidor no contesta (o da un error suyo, 5xx), se prueba otra vez."""
+    for intento in range(INTENTOS):
+        codigo, r = pedir_una_vez(url, ruta, datos, token)
+        if codigo != 0 and codigo < 500:
+            break
+    return codigo, r
+
+
+def pedir_una_vez(url, ruta, datos, token=None):
     cuerpo = json.dumps(datos).encode("utf-8")
     cabeceras = {"Content-Type": "application/json"}
     if token:
         cabeceras["Authorization"] = "Bearer " + token
     peticion = urllib.request.Request(url + ruta, data=cuerpo, headers=cabeceras, method="POST")
     try:
-        with urllib.request.urlopen(peticion, timeout=TIEMPO) as r:
+        contexto = contexto_ssl() if url.startswith("https://") else None
+        with urllib.request.urlopen(peticion, timeout=TIEMPO, context=contexto) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
@@ -68,8 +124,10 @@ def pedir(url, ruta, datos, token=None):
             return e.code, {"ok": False, "error": f"El servidor ha respondido con un error ({e.code})."}
     except urllib.error.URLError as e:
         return 0, {"ok": False, "error": f"No puedo conectar con el servidor ({e.reason})."}
-    except (OSError, ValueError):
-        return 0, {"ok": False, "error": "No he podido hablar con el servidor."}
+    except TimeoutError:
+        return 0, {"ok": False, "error": "El servidor ha tardado demasiado en contestar."}
+    except (OSError, ValueError) as e:
+        return 0, {"ok": False, "error": f"No he podido hablar con el servidor ({e})."}
 
 
 def autenticar(url, ruta, datos):
@@ -88,7 +146,13 @@ def entrar(url, usuario, clave):
 
 
 def registrar(url, usuario, clave, codigo):
-    return autenticar(url, "/registro", {"usuario": usuario, "clave": clave, "codigo": codigo})
+    n, token, error, sin_red = autenticar(url, "/registro", {"usuario": usuario, "clave": clave, "codigo": codigo})
+    if error and not sin_red and "existe" in error:
+        # quizá se creó en un intento anterior cuya respuesta no llegó: si la contraseña es la misma, es tuya
+        n2, token2, error2, _ = entrar(url, usuario, clave)
+        if not error2:
+            return n2, token2, None, False
+    return n, token, error, sin_red
 
 
 # ------------------------------------------------------------------ archivos de progreso

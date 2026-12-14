@@ -1041,10 +1041,9 @@ class Lanzador:
                 return self.avisar("Algo ha fallado al hablar con el servidor. Prueba otra vez.")
             n, token, error, sin_red, sinc = res
             if sin_red:
-                return self.avisar("No puedo conectar con el servidor: " +
-                                   ("para crear la cuenta hace falta internet." if crear else
-                                    "mira tu internet. (Sin internet solo puedes entrar en un ordenador "
-                                    "donde ya hayas entrado antes.)"))
+                return self.avisar(f"{error} Prueba otra vez en unos segundos." +
+                                   ("" if crear else " (Sin internet solo puedes entrar en un ordenador "
+                                                     "donde ya hayas entrado antes.)"))
             if error:
                 return self.avisar(error)
             if not nombre_valido(n or ""):
