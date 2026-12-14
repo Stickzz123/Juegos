@@ -105,8 +105,24 @@ Para probar en casa sin el servidor de internet: `python servidor.py --codigo pr
 ## Cómo se comporta
 - El progreso se sube al cerrar cada juego y se baja al entrar. Si juegas en dos ordenadores, gana el archivo **más nuevo**.
 - Sin internet entras con tu usuario y contraseña normales y juegas igual; se sincroniza la próxima vez.
-- Una cuenta en línea **no puede cambiar de nombre ni de contraseña** desde Ajustes (por ahora).
+- La contraseña se cambia en **Ajustes → Contraseña** (pide la actual). Al cambiarla, las sesiones de los demás
+  ordenadores dejan de valer: allí hay que entrar una vez con la contraseña **nueva** y se actualiza sola.
+- Una cuenta en línea **no puede cambiar de nombre** desde Ajustes (por ahora).
 - La sesión con el servidor se renueva sola cada vez que entras.
+
+## Si alguien pierde su contraseña
+Lo haces tú, que administras el servidor, sin saber la anterior y sin reiniciar nada:
+- **PythonAnywhere:** pestaña **Consoles → Bash**, y ahí:
+  ```
+  cd ~/misjuegos        # la carpeta donde está servidor.py
+  python3 servidor.py --restablecer NOMBRE
+  ```
+  Te pide la contraseña nueva dos veces (no se ve al escribir). Díselo a la persona y que la cambie luego en
+  Ajustes → Contraseña.
+- **Oracle:** igual, por SSH, en la carpeta `~/misjuegos`.
+- Su progreso no se pierde: sigue en `datos_servidor/archivos/`.
+- Si prefieres hacerlo a mano, también vale borrar su bloque en `datos_servidor/cuentas.json`: se nota al momento,
+  sin Reload. Luego esa persona crea la cuenta de nuevo (desde un ordenador donde nunca entró).
 
 ## Mantenimiento
 - Copia de seguridad: descarga de vez en cuando la carpeta `misjuegos/datos_servidor/`
