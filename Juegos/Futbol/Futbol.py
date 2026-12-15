@@ -103,6 +103,13 @@ BANDA_ATASCO = 55               # ...y está a menos de esto de una banda o de l
 ATASCO_BOT = 30                 # pasos atascado: los bots van directos a por él (o se apartan)
 FRAMES_ATASCO = 4 * FPS         # pasos atascado: el árbitro pita y lo saca hacia dentro
 SACAR_ATASCO = 110              # cuánto lo mete hacia el centro del campo
+# cómo se reparten el trabajo los de un equipo (para que los bots no cambien de idea a cada momento)
+CAMBIO_ROL = 45                 # otro pasa a ir a por el balón solo si está esto más cerca que el que iba
+CONTROL = 8                     # a esta distancia (desde el borde) se tiene el balón controlado
+CAMBIO_CARRIL = 60              # el ayudante cambia de lado cuando el balón cruza el centro esto
+AYUDA_PASOS = 45                # cuando va a echar una mano a un compañero, va decidido este rato
+QUIETO_APOYO = 12               # el ayudante, a menos de esto de su sitio, se queda quieto
+DOMINIO = 0.03                  # lo deprisa que cambia cuánto lleva cada equipo la jugada
 # online
 FOTOS_SEG = 30                  # fotos del partido que manda el anfitrión cada segundo
 REENVIO_TECLAS = 0.5            # el invitado repite sus teclas cada tanto, aunque no cambien
@@ -745,6 +752,7 @@ class Partido:
         self.decidido = False
         self.espera = 0
         self.eventos = []
+        self.n_pasos = 0                # pasos desde que empezó (lo usan los bots para acordarse)
         self.saca = random.choice((0, 1))
         self.nuevo_saque()
 
@@ -788,10 +796,14 @@ class Partido:
         self.t_saque = 0
         self.ancla = (CX, CY)           # dónde estaba el balón cuando empezó a atascarse
         self.t_atasco = 0               # pasos que lleva atascado
+        self.atacante = {}              # quién va a por el balón en cada equipo {equipo: jugador}
+        self.posesion = self.saca       # el equipo que tiene el balón (o None)
+        self.dominio = [0.5, 0.5]       # cuánto lleva cada equipo la jugada (de 0 a 1, cambia despacio)
 
     # ---------------------------------------------------------- un paso de 1/60 s
     def paso(self):
         self.eventos = []
+        self.n_pasos += 1
         if self.estado == "fin":
             return
         if self.estado == "cuenta":
@@ -803,6 +815,7 @@ class Partido:
             return
         juego = self.estado == "juego"
         if juego:
+            self.actualizar_roles()
             for b in self.bots:
                 b.mandar()
         self.acelerar(juego)
@@ -823,6 +836,28 @@ class Partido:
                     self.terminar(self.ultimo)
                 else:
                     self.nuevo_saque()
+
+    def actualizar_roles(self):
+        """Quién va a por el balón en cada equipo y qué equipo lo tiene. Con margen: el papel solo
+        cambia si otro está claramente más cerca, para que los bots no cambien de idea a cada momento."""
+        b = self.bola
+
+        def dist(j):
+            return math.hypot(j.x - b.x, j.y - b.y)
+
+        for eq in (0, 1):
+            equipo = [j for j in self.jugadores if j.equipo == eq]
+            if not equipo:
+                continue
+            mejor, actual = min(equipo, key=dist), self.atacante.get(eq)
+            if actual not in equipo or dist(mejor) < dist(actual) - CAMBIO_ROL:
+                self.atacante[eq] = mejor
+        cerca = {j.equipo for j in self.jugadores if dist(j) < j.r + b.r + CONTROL}
+        if len(cerca) == 1:                         # solo uno de los equipos lo toca: es suyo
+            self.posesion = cerca.pop()
+        for eq in (0, 1):
+            meta = 0.5 if self.posesion is None else (1.0 if self.posesion == eq else 0.0)
+            self.dominio[eq] += (meta - self.dominio[eq]) * DOMINIO
 
     def acelerar(self, juego):
         for j in self.jugadores:
@@ -863,6 +898,7 @@ class Partido:
                 j.recarga = RECARGA_PATADA
                 j.bloqueada = True
                 j.flash = 8
+                self.posesion = j.equipo
                 self.eventos.append(("patada", j.x + dx / d * j.r, j.y + dy / d * j.r))
 
     def pesar(self, j):
@@ -1106,6 +1142,13 @@ class Bot:
         self.retirada = 0                       # pasos que se aparta de un balón atascado
         self.adelanto = random.uniform(80, 130)   # cuánto sube por delante del balón al ayudar
         self.abierto = random.uniform(100, 160)   # y cuánto se abre hacia el otro lado
+        self.carril = random.choice((-1, 1))      # por qué lado sube al ayudar (-1 arriba, 1 abajo)
+        self.ayuda = 0                          # pasos que le quedan yendo a echar una mano
+        self.apoyando = False                   # ¿está colocándose para ayudar?
+        self.sitio = (jugador.x, jugador.y)     # el sitio al que va al ayudar (se mueve poco a poco)
+        self.t_apoyo = -999                     # cuándo estuvo ayudando por última vez
+        self.fallo = random.gauss(0, self.par["error"] * 100)   # su fallo al apuntar (cambia de vez en cuando)
+        self.rodeo = 1                          # por qué lado rodea el balón
 
     def mandar(self):
         """Deja puestas en el jugador sus 'teclas': hacia dónde va y si chuta."""
@@ -1117,9 +1160,10 @@ class Bot:
         if self.retirada > 0:
             self.retirada -= 1
             self.apartarse()
+        self.ayuda = max(0, self.ayuda - 1)
         dx, dy = self.obj[0] - j.x, self.obj[1] - j.y
         d = math.hypot(dx, dy)
-        if d < 2:
+        if d < (QUIETO_APOYO if self.apoyando else 2):     # ya está en su sitio: quieto, sin bailar
             j.dx = j.dy = 0.0
         else:
             f = self.par["vel"] * min(1.0, d / 14)
@@ -1142,6 +1186,7 @@ class Bot:
             self.obj = p.posicion_saque(j)
             return
         d = math.hypot(b.x - j.x, b.y - j.y)
+        self.apoyando = False
         if self.retirada > 0:
             return
         if p.t_atasco > ATASCO_BOT and d < 110:                 # balón atascado junto a la banda
@@ -1152,8 +1197,8 @@ class Bot:
                 self.cargar(b.x, b.y)                           # sin dar vueltas: directo a por él
             return
         equipo = [o for o in p.jugadores if o.equipo == j.equipo]
-        ultimo = min(equipo, key=lambda o: abs(o.x - gx_propia))    # el que está más cerca de su portería
-        if self.par["defiende"] and ultimo is j:                    # solo él se lanza a parar los tiros
+        atacante = p.atacante.get(j.equipo, j)                  # el de mi equipo que va a por el balón
+        if self.par["defiende"] and (atacante is not j or len(equipo) == 1):   # los demás paran los tiros
             punto = self.punto_parada(sentido, gx_propia, alto_propio)
             if punto and d > 40:
                 self.obj = punto
@@ -1163,21 +1208,26 @@ class Bot:
         k = (1 - p.amort_bola ** t) / (1 - p.amort_bola)
         bx = limitar(b.x + b.vx * k, X0 + b.r, X1 - b.r)
         by = limitar(b.y + b.vy * k, Y0 + b.r, Y1 - b.r)
-        cercano = min(equipo, key=lambda o: (o.x - b.x) ** 2 + (o.y - b.y) ** 2)
-        dueno = min(p.jugadores, key=lambda o: (o.x - b.x) ** 2 + (o.y - b.y) ** 2)   # quién lo tiene
-        if cercano is j or d < 60 or self.toca_ayudar(cercano, d):
+        if atacante is j or d < 35 or self.toca_ayudar(atacante, d):
             self.atacar(bx, by, gx_rival, alto_rival)
         else:
-            otros = [o for o in equipo if o is not cercano]
-            self.apoyar(sentido, gx_propia, gx_rival, alto_propio, otros.index(j), dueno.equipo == j.equipo)
+            otros = [o for o in equipo if o is not atacante]
+            self.apoyar(sentido, gx_propia, gx_rival, alto_propio, otros.index(j), p.dominio[j.equipo])
 
-    def toca_ayudar(self, cercano, d):
-        """True si un compañero está peleando el balón con un rival encima y yo no estoy lejos:
-        entonces voy yo también a por él, a echar una mano."""
+    def toca_ayudar(self, atacante, d):
+        """True si voy a echar una mano: mi compañero pelea el balón con un rival encima y yo estoy cerca.
+        Una vez decidido, va un rato seguido (sin arrepentirse a mitad de camino)."""
         p, b = self.p, self.p.bola
-        if d > 220 or math.hypot(cercano.x - b.x, cercano.y - b.y) > 50:
+        if d > 260:
+            self.ayuda = 0
+        if self.ayuda > 0:
+            return True
+        if d > 170 or math.hypot(atacante.x - b.x, atacante.y - b.y) > 40:
             return False
-        return any(o.equipo != self.j.equipo and math.hypot(o.x - b.x, o.y - b.y) < 45 for o in p.jugadores)
+        if any(o.equipo != self.j.equipo and math.hypot(o.x - b.x, o.y - b.y) < 40 for o in p.jugadores):
+            self.ayuda = AYUDA_PASOS
+            return True
+        return False
 
     def punto_parada(self, sentido, gx_propia, alto):
         """Si el balón va hacia mi portería, el punto donde me pongo en su camino (o None)."""
@@ -1201,7 +1251,9 @@ class Bot:
         lado = -1 if cerca.y > CY else 1                        # tira al lado que deja libre el portero
         if self.par["error"] > 0.2:
             lado = self.lado                                    # los novatos ni miran
-        ay = CY + lado * alto * 0.28 + random.gauss(0, self.par["error"] * 100)
+        if random.random() < 0.08:                              # el fallo cambia de vez en cuando,
+            self.fallo = random.gauss(0, self.par["error"] * 100)   # no en cada decisión
+        ay = CY + lado * alto * 0.28 + self.fallo
         ux, uy = self.sin_paredes(bx, by, gx_rival - bx, ay - by, alto)
         self.u = (ux, uy)
         vx, vy = j.x - bx, j.y - by
@@ -1214,7 +1266,10 @@ class Bot:
             self.obj = (bx - ux * (sep + 16), by - uy * (sep + 16))     # detrás pero torcido: me alineo
         else:                                                   # delante o al lado: rodeo el balón
             nx, ny = -uy, ux
-            s = 1 if (vx * nx + vy * ny) >= 0 else -1
+            lado_ahora = vx * nx + vy * ny
+            if abs(lado_ahora) > 8:                             # el lado solo cambia si está claro
+                self.rodeo = 1 if lado_ahora > 0 else -1
+            s = self.rodeo
             c = sep + 30
             self.obj = (bx + nx * s * c - ux * c * 0.7, by + ny * s * c - uy * c * 0.7)
         libre = (limitar(self.obj[0], X0 + j.r, X1 - j.r), limitar(self.obj[1], Y0 + j.r, Y1 - j.r))
@@ -1261,25 +1316,45 @@ class Bot:
         d = math.hypot(bx - j.x, by - j.y) or 1.0
         self.u = ((bx - j.x) / d, (by - j.y) / d)
 
-    def apoyar(self, sentido, gx_propia, gx_rival, alto, k, nuestro):
-        """Dónde se pone el que no va a por el balón (nuestro = lo tiene mi equipo):
-        - atacando: sube un poco por delante del balón y por el otro lado, para un rebote o un pase;
-        - defendiendo: entre el balón y su portería, pero cerca de la jugada (no de portero);
+    def apoyar(self, sentido, gx_propia, gx_rival, alto, k, dominio):
+        """Dónde se pone el que no va a por el balón. dominio (de 0 a 1) = cuánto lleva mi equipo la
+        jugada; cambia poco a poco, así que el sitio va de defender a atacar sin dar bandazos:
+        - atacando (dominio 1): un poco por delante del balón, por el otro lado, para un rebote o un pase;
+        - defendiendo (dominio 0): entre el balón y su portería, cerca de la jugada (no de portero);
         - en equipos de 3, el segundo ayudante se queda de cierre, más atrás."""
         b = self.p.bola
+        if b.y > CY + CAMBIO_CARRIL:                # el carril (arriba o abajo) solo cambia si el balón
+            self.carril = -1                        # se va claramente al otro lado
+        elif b.y < CY - CAMBIO_CARRIL:
+            self.carril = 1
+        dx = gx_propia + sentido * limitar(abs(b.x - gx_propia) * 0.5, 70, 280)      # defendiendo
+        lim = alto / 2 + 60
+        dy = limitar(CY + (b.y - CY) * 0.6, CY - lim, CY + lim)
         if k >= 1:
             x = gx_propia + sentido * max(80, abs(b.x - gx_propia) * 0.4)
             y = CY + (b.y - CY) * 0.4
-        elif nuestro:
-            x = b.x + sentido * self.adelanto
-            x = min(x, gx_rival - 80) if sentido > 0 else max(x, gx_rival + 80)
-            y = b.y + (self.abierto if b.y < CY else -self.abierto)
         else:
-            x = gx_propia + sentido * limitar(abs(b.x - gx_propia) * 0.5, 70, 280)
-            lim = alto / 2 + 60
-            y = limitar(CY + (b.y - CY) * 0.6, CY - lim, CY + lim)
-        self.obj = (limitar(x, X0 + 40, X1 - 40), limitar(y, Y0 + 40, Y1 - 40))
+            ax = b.x + sentido * self.adelanto                                      # atacando
+            ax = min(ax, gx_rival - 90) if sentido > 0 else max(ax, gx_rival + 90)
+            ay = CY + self.carril * self.abierto
+            x, y = dx + (ax - dx) * dominio, dy + (ay - dy) * dominio
+        self.ir_a_sitio(limitar(x, X0 + 40, X1 - 40), limitar(y, Y0 + 40, Y1 - 40))
         self.u = (float(sentido), 0.0)
+
+    def ir_a_sitio(self, x, y):
+        """El sitio de ayudar se mueve poco a poco, nunca más deprisa de lo que corre el jugador:
+        así no da medias vueltas cada vez que el balón cambia de dueño."""
+        j, n = self.j, self.p.n_pasos
+        if n - self.t_apoyo > 2 * self.par["reaccion"] + 2:
+            self.sitio = (j.x, j.y)                 # hacía rato que no ayudaba: empieza desde donde está
+        sx, sy = self.sitio
+        mx, my = (x - sx) * 0.5, (y - sy) * 0.5
+        m, tope = math.hypot(mx, my), 3.0 * self.par["reaccion"]
+        if m > tope:
+            mx, my = mx / m * tope, my / m * tope
+        self.sitio = (sx + mx, sy + my)
+        self.obj = self.sitio
+        self.apoyando, self.t_apoyo = True, n
 
     def quiere_chutar(self):
         p, j, b = self.p, self.j, self.p.bola
