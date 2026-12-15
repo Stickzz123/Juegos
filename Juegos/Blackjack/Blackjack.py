@@ -269,6 +269,7 @@ class Juego:
         self.jugador = []                      # cada carta: dict con rango, palo, x, y, tx, ty, oculta...
         self.crupier = []
         self.pila = []                         # las fichas de la mesa (o que lleva una mano)
+        self.apostadas = []                    # los valores de las fichas que has apostado (sin animar)
         self.mano_c = Mano(ORIGEN_C, REPOSO_C, "#22222e")      # la mano del crupier
         self.mano_j = Mano(ORIGEN_J, REPOSO_J, "#3a5ea8")      # tu mano
         self.voltear = None                    # la carta que el crupier está dando la vuelta
@@ -317,12 +318,14 @@ class Juego:
     def apostar(self, valor):
         if self.estado == "apuesta" and self.apuesta + valor <= self.stats["fichas"]:
             self.apuesta += valor
+            self.apostadas.append(valor)
             self.mano_j.anadir(self.tarea_poner([valor], pos_ficha_fila(valor)))
 
     def borrar_apuesta(self):
         if self.estado != "apuesta" or self.apuesta <= 0:
             return
         self.apuesta = 0
+        self.apostadas = []
         self.mano_j.cancelar()
         self.pila = [c for c in self.pila if not c["agarrada"]]       # la ficha que llevaba en la mano
         if self.pila:
@@ -333,6 +336,7 @@ class Juego:
         if self.estado != "apuesta" or self.apuesta <= 0:
             return
         self.decir("¡Reparte!")
+        self.fichas_ya()
         self.stats["fichas"] -= self.apuesta
         if len(self.mazo) < 52:
             self.mazo = nuevo_mazo()           # mazo nuevo cuando quedan pocas cartas
@@ -409,6 +413,17 @@ class Juego:
         self.reasignar_fichas()
         self.mano_j.anadir(self.tarea_barrer(self.mano_j, (PILA_X - 100, ALTO + 50)))
 
+    def fichas_ya(self):
+        """Al dar a Repartir, las fichas que aún se estaban lanzando quedan puestas al momento
+        y tu mano desaparece."""
+        self.mano_j.cancelar()
+        self.mano_j.x, self.mano_j.y = float(REPOSO_J[0]), float(REPOSO_J[1])
+        self.pila = [{"v": v, "x": 0.0, "y": 0.0, "tx": 0.0, "ty": 0.0, "agarrada": False,
+                      "ox": 0.0, "oy": 0.0, "mano": None} for v in self.apostadas]
+        self.reasignar_fichas()
+        for f in self.pila:
+            f["x"], f["y"] = f["tx"], f["ty"]
+
     def resolver(self):
         tj = total_mano(self.cartas(self.jugador))[0]
         tc = total_mano(self.cartas(self.crupier))[0]
@@ -439,7 +454,7 @@ class Juego:
         if self.estado != "resultado":
             return
         self.apuesta = 0
-        self.jugador, self.crupier, self.pila = [], [], []
+        self.jugador, self.crupier, self.pila, self.apostadas = [], [], [], []
         self.mano_c.cancelar()
         self.mano_j.cancelar()
         self.voltear = self.dialogo = None
