@@ -7,11 +7,15 @@ Solo usa Python 3 y tkinter. Todo se dibuja con formas en un Canvas.
 Reglas: gana quien se acerque más a 21 sin pasarse. El crupier se planta con 17.
 Blackjack (As + figura) paga 3 a 2. Se puede doblar con las dos primeras cartas.
 Teclas: 1-4 fichas, Borrar, Enter = repartir; P = pedir, S = plantarse, D = doblar.
+Esc (o el botón Pausa) para parar el juego cuando quieras; desde ahí puedes salir.
+Si sales a mitad de mano, no pierdes la apuesta.
+El crupier reparte con sus manos: coge cada carta del mazo y la lleva a la mesa.
 El progreso se guarda en partidas/NOMBRE.json (dentro de la clave "blackjack",
 sin tocar lo que guardan los otros juegos).
 """
 
 import json
+import math
 import os
 import random
 import re
@@ -19,7 +23,7 @@ import sys
 import tkinter as tk
 
 # ------------------------------------------------------------------ constantes
-ANCHO, ALTO = 820, 600
+ANCHO, ALTO = 820, 660
 PASO_MS = 1000 // 60                   # 60 pasos por segundo
 FUENTE = "Helvetica"
 
@@ -34,14 +38,26 @@ AZUL = "#3a7bd5"
 AZUL_ENC = "#5b95e8"
 GRIS = "#6c7a73"
 TEXTO_SUAVE = "#bfe3cd"
+PIEL = "#f1c9a0"
+TRAJE = "#22222e"
+CHALECO = "#7a1f2b"
 
 FICHAS_INICIALES = 500
 VALORES_FICHA = [10, 20, 50, 100]
 COLOR_FICHA = {10: "#2f7de0", 20: "#c0392b", 50: "#2f9e5b", 100: "#2b2b36"}
 BARAJAS = 4                            # barajas en el mazo
 CARTA_W, CARTA_H = 72, 104
-MAZO_POS = (730, 120)
-Y_CRUPIER, Y_JUGADOR = 150, 370
+CX = ANCHO / 2 - 40                    # centro de la mesa
+MAZO_POS = (560, 84)
+CENTRO_MAZO = (MAZO_POS[0] + CARTA_W / 2, MAZO_POS[1] + CARTA_H / 2)
+Y_CRUPIER, Y_JUGADOR = 190, 412
+
+# el crupier: hombros, largo de los brazos y dónde descansan las manos
+HOMBRO_D, HOMBRO_I = (CX + 85, 112), (CX - 85, 112)
+LARGO_BRAZO = 100
+ALCANCE = 170                          # hasta dónde llega con una carta antes de soltarla
+REPOSO_D, REPOSO_I = (CX + 140, 176), (CX - 140, 176)
+AGARRE = CARTA_H - 22                  # la mano sujeta la carta por abajo
 
 RANGOS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 PALOS = ["♠", "♥", "♦", "♣"]
@@ -146,6 +162,29 @@ def redondo(c, x0, y0, x1, y1, r, **kw):
     return c.create_polygon(pts, smooth=True, **kw)
 
 
+def codo(hombro, mano, largo=LARGO_BRAZO):
+    """Dónde queda el codo de un brazo de dos tramos iguales (el codo siempre cuelga hacia abajo)."""
+    dx, dy = mano[0] - hombro[0], mano[1] - hombro[1]
+    d = max(20.0, min(math.hypot(dx, dy), 2 * largo - 2))
+    ang = math.atan2(dy, dx)
+    mitad = d / 2
+    alto = math.sqrt(max(0.0, largo * largo - mitad * mitad))
+    puntos = []
+    for lado in (1, -1):
+        puntos.append((hombro[0] + math.cos(ang) * mitad - math.sin(ang) * alto * lado,
+                       hombro[1] + math.sin(ang) * mitad + math.cos(ang) * alto * lado))
+    return max(puntos, key=lambda p: p[1])
+
+
+def limitar_alcance(hombro, punto, alcance=ALCANCE):
+    """Acerca el punto al hombro si queda demasiado lejos para llegar con la mano."""
+    dx, dy = punto[0] - hombro[0], punto[1] - hombro[1]
+    d = math.hypot(dx, dy)
+    if d <= alcance:
+        return punto
+    return hombro[0] + dx / d * alcance, hombro[1] + dy / d * alcance
+
+
 # ------------------------------------------------------------------ el juego
 class Juego:
     def __init__(self, usuario):
@@ -161,11 +200,16 @@ class Juego:
         self.raton = (-1, -1)
         self.mazo = nuevo_mazo()
         self.apuesta = 0
-        self.jugador = []                      # cada carta: dict con rango, palo, x, y, tx, ty, oculta
+        self.jugador = []                      # cada carta: dict con rango, palo, x, y, tx, ty, oculta...
         self.crupier = []
-        self.cola = []                         # cartas por repartir
+        self.cola = []                         # cartas por repartir: (para quién, boca abajo)
+        self.entrega = None                    # la carta que el crupier lleva ahora
+        self.voltear = None                    # la carta que el crupier está dando la vuelta
+        self.mano = [float(REPOSO_D[0]), float(REPOSO_D[1])]   # la mano derecha del crupier
         self.espera = 0
-        self.estado = "apuesta"                # apuesta, repartiendo, turno, crupier, resultado
+        self.t = 0                             # pasos desde que se abrió el juego
+        self.pausa = False
+        self.estado = "apuesta"    # apuesta, repartiendo, turno, pidiendo, doblando, crupier, resultado
         self.mensaje = ""
         self.color_mensaje = BLANCO
         self.premio = 0
@@ -181,19 +225,19 @@ class Juego:
     def sacar(self, oculta=False, para="jugador"):
         rango, palo = self.mazo.pop()
         carta = {"rango": rango, "palo": palo, "x": float(MAZO_POS[0]), "y": float(MAZO_POS[1]),
-                 "tx": 0.0, "ty": 0.0, "oculta": oculta}
+                 "tx": 0.0, "ty": 0.0, "oculta": oculta, "agarrada": False, "giro": None}
         (self.jugador if para == "jugador" else self.crupier).append(carta)
-        self.colocar(self.jugador)
-        self.colocar(self.crupier)
+        self.colocar(self.jugador, Y_JUGADOR)
+        self.colocar(self.crupier, Y_CRUPIER)
+        return carta
 
-    def colocar(self, mano):
+    def colocar(self, mano, y):
         """Calcula dónde debe ir cada carta de una mano (centradas)."""
         if not mano:
             return
-        y = Y_JUGADOR if mano is self.jugador else Y_CRUPIER
         paso = min(CARTA_W + 12, 520 // max(1, len(mano)))
         ancho = paso * (len(mano) - 1) + CARTA_W
-        x0 = (ANCHO - ancho) / 2 - 40
+        x0 = CX - ancho / 2
         for i, carta in enumerate(mano):
             carta["tx"], carta["ty"] = x0 + paso * i, y
 
@@ -216,7 +260,6 @@ class Juego:
             self.mazo = nuevo_mazo()           # mazo nuevo cuando quedan pocas cartas
         self.jugador, self.crupier = [], []
         self.cola = [("jugador", False), ("crupier", False), ("jugador", False), ("crupier", True)]
-        self.espera = 0
         self.mensaje = ""
         self.premio = 0
         self.estado = "repartiendo"
@@ -225,21 +268,20 @@ class Juego:
         if self.estado != "turno":
             return
         self.puede_doblar = False
-        self.sacar(para="jugador")
-        total = total_mano(self.cartas(self.jugador))[0]
-        if total > 21:
-            self.terminar("Te pasas de 21", perdida=True)
-        elif total == 21:
-            self.plantarse()
+        self.cola.append(("jugador", False))
+        self.estado = "pidiendo"
 
     def plantarse(self):
-        if self.estado != "turno":
-            return
+        if self.estado == "turno":
+            self.pasar_al_crupier()
+
+    def pasar_al_crupier(self):
         self.puede_doblar = False
         self.estado = "crupier"
-        self.espera = 45
-        for c in self.crupier:
-            c["oculta"] = False
+        self.espera = 30
+        oculta = next((c for c in self.crupier if c["oculta"]), None)
+        if oculta is not None:                 # el crupier da la vuelta a su carta
+            self.voltear = {"carta": oculta, "fase": "ir", "t": 0.0}
 
     def doblar(self):
         if self.estado != "turno" or not self.puede_doblar or self.stats["fichas"] < self.apuesta:
@@ -247,17 +289,15 @@ class Juego:
         self.stats["fichas"] -= self.apuesta
         self.apuesta *= 2
         self.puede_doblar = False
-        self.sacar(para="jugador")
-        if total_mano(self.cartas(self.jugador))[0] > 21:
-            self.terminar("Te pasas de 21", perdida=True)
-        else:
-            self.plantarse()
+        self.cola.append(("jugador", False))
+        self.estado = "doblando"
 
     def terminar(self, texto, perdida=False, devuelve=0, color=None):
         """Cierra la mano: 'devuelve' son las fichas que vuelven al jugador (apuesta incluida)."""
         self.estado = "resultado"
+        self.cola, self.voltear = [], None
         for c in self.crupier:
-            c["oculta"] = False
+            c["oculta"], c["giro"] = False, None
         self.stats["fichas"] += devuelve
         self.premio = devuelve - self.apuesta
         self.stats["manos"] += 1
@@ -283,9 +323,6 @@ class Juego:
     def comprobar_blackjacks(self):
         bj_j = es_blackjack(self.cartas(self.jugador))
         bj_c = es_blackjack(self.cartas(self.crupier))
-        if bj_j or bj_c:
-            for c in self.crupier:
-                c["oculta"] = False
         if bj_j and bj_c:
             self.terminar("Los dos tenéis blackjack: empate", devuelve=self.apuesta)
         elif bj_j:
@@ -302,6 +339,7 @@ class Juego:
             return
         self.apuesta = 0
         self.jugador, self.crupier = [], []
+        self.cola, self.entrega, self.voltear = [], None, None
         self.mensaje = ""
         self.estado = "apuesta"
 
@@ -312,33 +350,129 @@ class Juego:
             self.apuesta = 0
             self.guardado_ok = guardar_stats(self.usuario, self.stats)
 
+    def alternar_pausa(self):
+        self.pausa = not self.pausa
+
     # ---------------------------------------------------------- lógica (un paso)
     def actualizar(self):
-        for mano in (self.jugador, self.crupier):
-            for c in mano:
-                c["x"] += (c["tx"] - c["x"]) * 0.22
-                c["y"] += (c["ty"] - c["y"]) * 0.22
+        self.t += 1
+        self.mover_cartas()
+        self.actualizar_brazo()
+        self.actualizar_estado()
+
+    def mover_cartas(self):
+        for carta in self.jugador + self.crupier:
+            if carta["agarrada"]:                      # va en la mano del crupier
+                carta["x"] = self.mano[0] - CARTA_W / 2
+                carta["y"] = self.mano[1] - AGARRE
+            else:
+                carta["x"] += (carta["tx"] - carta["x"]) * 0.22
+                carta["y"] += (carta["ty"] - carta["y"]) * 0.22
+
+    def ocupado(self):
+        """True mientras el crupier reparte o gira una carta, o alguna carta aún se está moviendo."""
+        if self.cola or self.entrega or self.voltear:
+            return True
+        return any(c["agarrada"] or abs(c["x"] - c["tx"]) > 1.5 or abs(c["y"] - c["ty"]) > 1.5
+                   for c in self.jugador + self.crupier)
+
+    def mover_mano(self, objetivo):
+        """Acerca la mano del crupier al objetivo (suave). True cuando ya ha llegado."""
+        dx, dy = objetivo[0] - self.mano[0], objetivo[1] - self.mano[1]
+        d = math.hypot(dx, dy)
+        paso = max(3.0, d * 0.2)
+        if d <= paso:
+            self.mano[0], self.mano[1] = objetivo[0], objetivo[1]
+            return True
+        self.mano[0] += dx / d * paso
+        self.mano[1] += dy / d * paso
+        return False
+
+    def punto_entrega(self, carta):
+        """Dónde suelta la carta: lo más cerca posible de su sitio sin estirar demasiado el brazo."""
+        destino = (carta["tx"] + CARTA_W / 2, carta["ty"] + AGARRE)
+        return limitar_alcance(HOMBRO_D, destino)
+
+    def actualizar_brazo(self):
+        if self.voltear is not None:
+            self.paso_voltear()
+        elif self.entrega is not None or self.cola:
+            self.paso_entrega()
+        else:
+            self.mover_mano(REPOSO_D)
+
+    def paso_entrega(self):
+        e = self.entrega
+        if e is None:
+            para, oculta = self.cola.pop(0)
+            e = self.entrega = {"fase": "ir", "para": para, "oculta": oculta, "carta": None}
+        if e["fase"] == "ir":
+            if self.mover_mano(CENTRO_MAZO):           # llega al mazo y coge la carta de arriba
+                e["carta"] = self.sacar(e["oculta"], e["para"])
+                e["carta"]["agarrada"] = True
+                e["fase"] = "llevar"
+        elif self.mover_mano(self.punto_entrega(e["carta"])):
+            e["carta"]["agarrada"] = False             # la suelta y se desliza hasta su sitio
+            self.entrega = None
+
+    def paso_voltear(self):
+        v = self.voltear
+        c = v["carta"]
+        if v["fase"] == "ir":
+            if self.mover_mano((c["tx"] + CARTA_W / 2, c["ty"] + AGARRE)):
+                v["fase"] = "girar"
+        else:
+            v["t"] += 1 / 18
+            c["giro"] = min(1.0, v["t"])
+            if v["t"] >= 0.5:
+                c["oculta"] = False
+            if v["t"] >= 1.0:
+                c["giro"] = None
+                self.voltear = None
+
+    def actualizar_estado(self):
         if self.estado == "repartiendo":
-            self.espera -= 1
-            if self.espera <= 0:
-                if self.cola:
-                    para, oculta = self.cola.pop(0)
-                    self.sacar(oculta=oculta, para=para)
-                    self.espera = 16
-                else:
-                    self.comprobar_blackjacks()
+            if not self.ocupado():
+                self.comprobar_blackjacks()
+        elif self.estado in ("pidiendo", "doblando"):
+            if not self.ocupado():
+                self.tras_pedir()
         elif self.estado == "crupier":
-            self.espera -= 1
-            if self.espera <= 0:
-                if total_mano(self.cartas(self.crupier))[0] < 17:
-                    self.sacar(para="crupier")
-                    self.espera = 38
-                else:
-                    self.resolver()
+            self.turno_crupier()
+
+    def tras_pedir(self):
+        total = total_mano(self.cartas(self.jugador))[0]
+        if total > 21:
+            self.terminar("Te pasas de 21", perdida=True)
+        elif total == 21 or self.estado == "doblando":
+            self.pasar_al_crupier()
+        else:
+            self.estado = "turno"
+
+    def turno_crupier(self):
+        if self.ocupado():
+            return
+        self.espera -= 1
+        if self.espera > 0:
+            return
+        if total_mano(self.cartas(self.crupier))[0] < 17:
+            self.cola.append(("crupier", False))
+            self.espera = 20
+        else:
+            self.resolver()
 
     # ---------------------------------------------------------- entradas
     def tecla(self, e):
         k = e.keysym.lower()
+        if k == "escape":
+            self.alternar_pausa()
+            return
+        if self.pausa:
+            if k in ("return", "space"):
+                self.alternar_pausa()
+            elif k == "q":
+                self.salir()
+            return
         if self.estado == "apuesta":
             if k in ("1", "2", "3", "4"):
                 self.apostar(VALORES_FICHA[int(k) - 1])
@@ -393,45 +527,113 @@ class Juego:
     def dibujar_carta(self, carta):
         c = self.lienzo
         x, y = carta["x"], carta["y"]
-        redondo(c, x + 3, y + 4, x + CARTA_W + 3, y + CARTA_H + 4, 8, fill="#07241a", outline="")
+        f = 1.0 if carta["giro"] is None else max(0.04, abs(math.cos(math.pi * carta["giro"])))
+        w = CARTA_W * f                                 # al girar, la carta se estrecha y se ensancha
+        x0 = x + (CARTA_W - w) / 2
+        r = min(8, w / 2)
+        redondo(c, x0 + 3, y + 4, x0 + w + 3, y + CARTA_H + 4, r, fill="#07241a", outline="")
         if carta["oculta"]:
-            redondo(c, x, y, x + CARTA_W, y + CARTA_H, 8, fill="#2b4fa8", outline=BLANCO, width=2)
-            redondo(c, x + 7, y + 7, x + CARTA_W - 7, y + CARTA_H - 7, 5, fill="#3a64cc", outline="#9bb6f0")
-            c.create_text(x + CARTA_W / 2, y + CARTA_H / 2, text="21", fill="#cfe0ff", font=(FUENTE, 20, "bold"))
+            redondo(c, x0, y, x0 + w, y + CARTA_H, r, fill="#2b4fa8", outline=BLANCO, width=2)
+            if f > 0.7:
+                redondo(c, x0 + 7, y + 7, x0 + w - 7, y + CARTA_H - 7, 5, fill="#3a64cc", outline="#9bb6f0")
+                c.create_text(x0 + w / 2, y + CARTA_H / 2, text="21", fill="#cfe0ff", font=(FUENTE, 20, "bold"))
             return
         col = ROJO if carta["palo"] in ROJOS else "#1a1a22"
-        redondo(c, x, y, x + CARTA_W, y + CARTA_H, 8, fill=BLANCO, outline="#2a2a2a", width=2)
-        c.create_text(x + 9, y + 15, text=carta["rango"], anchor="w", fill=col, font=(FUENTE, 15, "bold"))
-        c.create_text(x + 10, y + 33, text=carta["palo"], anchor="w", fill=col, font=(FUENTE, 14))
-        c.create_text(x + CARTA_W / 2 + 4, y + CARTA_H / 2 + 8, text=carta["palo"], fill=col, font=(FUENTE, 32))
-        c.create_text(x + CARTA_W - 9, y + CARTA_H - 15, text=carta["rango"], anchor="e", fill=col,
+        redondo(c, x0, y, x0 + w, y + CARTA_H, r, fill=BLANCO, outline="#2a2a2a", width=2)
+        if f <= 0.7:
+            return
+        c.create_text(x0 + 9, y + 15, text=carta["rango"], anchor="w", fill=col, font=(FUENTE, 15, "bold"))
+        c.create_text(x0 + 10, y + 33, text=carta["palo"], anchor="w", fill=col, font=(FUENTE, 14))
+        c.create_text(x0 + w / 2 + 4, y + CARTA_H / 2 + 8, text=carta["palo"], fill=col, font=(FUENTE, 32))
+        c.create_text(x0 + w - 9, y + CARTA_H - 15, text=carta["rango"], anchor="e", fill=col,
                       font=(FUENTE, 15, "bold"))
 
     def dibujar_mesa(self):
         c = self.lienzo
         c.create_rectangle(0, 0, ANCHO, ALTO, fill=MADERA, outline="")
         redondo(c, 14, 14, ANCHO - 14, ALTO - 14, 60, fill=FIELTRO, outline="#2a1608", width=6)
-        c.create_arc(100, 205, ANCHO - 100, 475, start=200, extent=140, style="arc",
+        c.create_arc(110, 240, ANCHO - 110, 500, start=200, extent=140, style="arc",
                      outline="#2f9a68", width=3)
-        c.create_text(ANCHO / 2 - 40, 310, text="BLACKJACK PAGA 3 A 2  ·  EL CRUPIER SE PLANTA CON 17",
+        c.create_text(CX, 352, text="BLACKJACK PAGA 3 A 2  ·  EL CRUPIER SE PLANTA CON 17",
                       fill="#2f9a68", font=(FUENTE, 11, "bold"))
-        # mazo
-        for i in range(4):
+        for i in range(4):                              # el mazo
             redondo(c, MAZO_POS[0] - i, MAZO_POS[1] - i, MAZO_POS[0] + CARTA_W - i, MAZO_POS[1] + CARTA_H - i,
                     8, fill="#2b4fa8", outline=BLANCO, width=2)
 
+    def dibujar_cuerpo(self):
+        """El crupier: traje, camisa, chaleco, corbatín y cara (los ojos siguen a su mano)."""
+        c, cx = self.lienzo, CX
+        redondo(c, cx - 105, 98, cx + 105, 190, 34, fill=TRAJE, outline="#101018", width=3)
+        c.create_polygon(cx - 26, 100, cx + 26, 100, cx, 166, fill=BLANCO, outline="#cfcfc6")
+        for lado in (-1, 1):
+            c.create_polygon(cx + 26 * lado, 100, cx, 166, cx + 46 * lado, 190, cx + 72 * lado, 120,
+                             fill=CHALECO, outline="#4d1019")
+        for y in (142, 162):
+            c.create_oval(cx - 3, y - 3, cx + 3, y + 3, fill=DORADO, outline="")
+        c.create_rectangle(cx - 9, 84, cx + 9, 104, fill=PIEL, outline="")           # cuello
+        for lado in (-1, 1):                                                          # corbatín
+            c.create_polygon(cx, 108, cx + 18 * lado, 99, cx + 18 * lado, 117, fill=ROJO, outline="#8a1f1f")
+        c.create_oval(cx - 4, 104, cx + 4, 112, fill="#8a1f1f", outline="")
+        for lado in (-1, 1):                                                          # orejas
+            c.create_oval(cx + 23 * lado - 5, 61, cx + 23 * lado + 5, 75, fill=PIEL, outline="#c79a70")
+        c.create_oval(cx - 27, 38, cx + 27, 92, fill=PIEL, outline="#c79a70", width=2)  # cabeza
+        c.create_arc(cx - 29, 38, cx + 29, 80, start=0, extent=180, fill="#2f9e5b", outline="#1d6b3c", width=2)
+        c.create_polygon(cx - 34, 59, cx + 34, 59, cx + 30, 66, cx - 30, 66, fill="#1d6b3c", outline="")
+        mx = max(-2.0, min(2.0, (self.mano[0] - cx) / 40))
+        my = max(-1.5, min(2.0, (self.mano[1] - 70) / 60))
+        for lado in (-1, 1):                                                          # ojos
+            ox = cx + 10 * lado
+            c.create_oval(ox - 5, 69, ox + 5, 80, fill="white", outline="#555555")
+            c.create_oval(ox - 2 + mx, 72 + my, ox + 2 + mx, 77 + my, fill="#222222", outline="")
+        c.create_oval(cx - 11, 80, cx - 1, 85, fill="#4a2a14", outline="")            # bigote
+        c.create_oval(cx + 1, 80, cx + 11, 85, fill="#4a2a14", outline="")
+        self.dibujar_boca()
+
+    def dibujar_boca(self):
+        c, cx = self.lienzo, CX
+        if self.estado == "resultado" and self.premio > 0:                            # pierde: cara larga
+            c.create_arc(cx - 8, 88, cx + 8, 100, start=20, extent=140, style="arc", outline="#7a3a2a", width=2)
+        elif self.estado == "resultado" and self.premio < 0:                          # gana: sonrisa grande
+            c.create_arc(cx - 10, 80, cx + 10, 94, start=200, extent=140, style="arc", outline="#7a3a2a", width=2)
+        else:
+            c.create_line(cx - 6, 89, cx + 6, 89, fill="#7a3a2a", width=2)
+
+    def mano_izquierda(self):
+        return (REPOSO_I[0] + math.sin(self.t / 50) * 2, REPOSO_I[1] + math.sin(self.t / 37) * 1.5)
+
+    def dibujar_brazos(self):
+        for hombro, mano in ((HOMBRO_I, self.mano_izquierda()), (HOMBRO_D, self.mano)):
+            self.dibujar_brazo(hombro, mano)
+
+    def dibujar_brazo(self, hombro, mano):
+        c = self.lienzo
+        e = codo(hombro, mano)
+        c.create_line(hombro[0], hombro[1], e[0], e[1], mano[0], mano[1], fill="#101018", width=24,
+                      capstyle="round", joinstyle="round")
+        c.create_line(hombro[0], hombro[1], e[0], e[1], mano[0], mano[1], fill=TRAJE, width=19,
+                      capstyle="round", joinstyle="round")
+        ux, uy = e[0] - mano[0], e[1] - mano[1]                                       # puño blanco
+        d = math.hypot(ux, uy) or 1.0
+        ux, uy = ux / d, uy / d
+        c.create_line(mano[0] + ux * 9, mano[1] + uy * 9, mano[0] + ux * 19, mano[1] + uy * 19,
+                      fill=BLANCO, width=21)
+        c.create_oval(mano[0] - 11, mano[1] - 11, mano[0] + 11, mano[1] + 11, fill=PIEL, outline="#c79a70", width=2)
+        c.create_oval(mano[0] - 14, mano[1] - 5, mano[0] - 6, mano[1] + 5, fill=PIEL, outline="#c79a70")   # pulgar
+
     def dibujar_totales(self):
         c = self.lienzo
-        for mano, y, etiqueta in ((self.crupier, Y_CRUPIER - 30, "Crupier"), (self.jugador, Y_JUGADOR + CARTA_H + 26, "Tú")):
-            if not mano:
+        for mano, y, etiqueta in ((self.crupier, Y_CRUPIER + CARTA_H + 22, "Crupier"),
+                                  (self.jugador, Y_JUGADOR + CARTA_H + 26, "Tú")):
+            vistas = [x for x in mano if not x["agarrada"]]
+            if not vistas:
                 continue
-            visibles = [(x["rango"], x["palo"]) for x in mano if not x["oculta"]]
+            visibles = [(x["rango"], x["palo"]) for x in vistas if not x["oculta"]]
             total, blando = total_mano(visibles)
             texto = f"{etiqueta}: {total}" + (" (blando)" if blando and total < 21 else "")
-            if any(x["oculta"] for x in mano):
+            if any(x["oculta"] for x in vistas):
                 texto += " + ?"
             col = ROJO if total > 21 else (DORADO if total == 21 else BLANCO)
-            c.create_text(ANCHO / 2 - 40, y, text=texto, fill=col, font=(FUENTE, 15, "bold"))
+            c.create_text(CX, y, text=texto, fill=col, font=(FUENTE, 15, "bold"))
 
     def dibujar_hud(self):
         c = self.lienzo
@@ -441,24 +643,26 @@ class Juego:
         c.create_text(50, 80, text=str(s["fichas"]), anchor="w", fill=DORADO, font=(FUENTE, 24, "bold"))
         c.create_text(176, 52, text="APUESTA", anchor="w", fill=TEXTO_SUAVE, font=(FUENTE, 10, "bold"))
         c.create_text(176, 80, text=str(self.apuesta), anchor="w", fill="white", font=(FUENTE, 24, "bold"))
-        c.create_text(ANCHO / 2 - 40, 38, text=f"{self.usuario}  ·  manos {s['manos']}  ·  ganadas {s['ganadas']}"
+        c.create_text(CX, 26, text=f"{self.usuario}  ·  manos {s['manos']}  ·  ganadas {s['ganadas']}"
                       f"  ·  récord {s['record']}", fill=TEXTO_SUAVE, font=(FUENTE, 10))
         if not self.guardado_ok:
-            c.create_text(ANCHO / 2 - 40, 60, text="No se ha podido guardar tu progreso", fill=ROJO,
+            c.create_text(34, 116, text="No se ha podido guardar tu progreso", anchor="w", fill=ROJO,
                           font=(FUENTE, 10, "bold"))
 
     def dibujar_controles(self):
         c = self.lienzo
-        y = 522
+        y = 600
+        self.boton(ANCHO - 150, 26, ANCHO - 36, 60, "Pausa  [Esc]", self.alternar_pausa,
+                   color="#7a5a3a", hover="#98714a", tam=11)
         if self.estado == "apuesta":
             s = self.stats["fichas"]
             if s < VALORES_FICHA[0] and self.apuesta == 0:
-                c.create_text(ANCHO / 2, 478, text="Te has quedado sin fichas", fill=DORADO,
+                c.create_text(CX, 548, text="Te has quedado sin fichas", fill=DORADO,
                               font=(FUENTE, 18, "bold"))
-                self.boton(260, 505, 560, 560, f"Empezar de nuevo con {FICHAS_INICIALES} fichas",
+                self.boton(260, y - 8, 560, y + 38, f"Empezar de nuevo con {FICHAS_INICIALES} fichas",
                            self.reiniciar_fichas, color="#b8801f", hover="#d49a30", tam=13)
                 return
-            c.create_text(ANCHO / 2, 478, text="Elige tus fichas (teclas 1-4) y pulsa Repartir",
+            c.create_text(CX, 560, text="Elige tus fichas (teclas 1-4) y pulsa Repartir",
                           fill=TEXTO_SUAVE, font=(FUENTE, 12, "bold"))
             for i, v in enumerate(VALORES_FICHA):
                 self.ficha(130 + i * 78, y + 12, v, activa=self.apuesta + v <= s)
@@ -466,10 +670,12 @@ class Juego:
                        hover="#98714a", activo=self.apuesta > 0)
             self.boton(574, y - 8, 744, y + 32, "Repartir  [Enter]", self.repartir, color="#2f9e5b",
                        hover="#43b872", activo=self.apuesta > 0)
-        elif self.estado == "turno":
-            self.boton(90, y - 8, 290, y + 38, "Pedir carta  [P]", self.pedir)
-            self.boton(310, y - 8, 510, y + 38, "Plantarse  [S]", self.plantarse, color="#c0392b", hover="#e04c3c")
-            puede = self.puede_doblar and self.stats["fichas"] >= self.apuesta
+        elif self.estado in ("turno", "pidiendo", "doblando"):
+            libre = self.estado == "turno"
+            self.boton(90, y - 8, 290, y + 38, "Pedir carta  [P]", self.pedir, activo=libre)
+            self.boton(310, y - 8, 510, y + 38, "Plantarse  [S]", self.plantarse, color="#c0392b",
+                       hover="#e04c3c", activo=libre)
+            puede = libre and self.puede_doblar and self.stats["fichas"] >= self.apuesta
             self.boton(530, y - 8, 730, y + 38, "Doblar  [D]", self.doblar, color="#b8801f", hover="#d49a30",
                        activo=puede)
         elif self.estado == "resultado":
@@ -482,29 +688,48 @@ class Juego:
         c = self.lienzo
         extra = ""
         if self.premio > 0:
-            extra = f"   +{self.premio}"
+            extra = f"+{self.premio} fichas"
         elif self.premio < 0:
-            extra = f"   {self.premio}"
-        redondo(c, 150, 262, 570, 330, 20, fill="#06281a", outline=self.color_mensaje, width=3)
-        c.create_text(360, 288, text=self.mensaje, fill=self.color_mensaje, font=(FUENTE, 20, "bold"))
+            extra = f"{self.premio} fichas"
+        redondo(c, CX - 210, 336, CX + 210, 398, 20, fill="#06281a", outline=self.color_mensaje, width=3)
+        c.create_text(CX, 358 if extra else 367, text=self.mensaje, fill=self.color_mensaje,
+                      font=(FUENTE, 20, "bold"))
         if extra:
-            c.create_text(360, 314, text=extra.strip() + " fichas", fill="white", font=(FUENTE, 13, "bold"))
+            c.create_text(CX, 384, text=extra, fill="white", font=(FUENTE, 13, "bold"))
+
+    def dibujar_pausa(self):
+        c = self.lienzo
+        c.create_rectangle(0, 0, ANCHO, ALTO, fill="black", stipple="gray50", outline="")
+        redondo(c, CX - 190, 230, CX + 190, 430, 24, fill="#06281a", outline=DORADO, width=3)
+        c.create_text(CX, 270, text="PAUSA", fill=DORADO, font=(FUENTE, 28, "bold"))
+        c.create_text(CX, 308, text="El juego está parado.\nSi sales a mitad de mano, recuperas tu apuesta.",
+                      fill=TEXTO_SUAVE, font=(FUENTE, 11), justify="center")
+        self.boton(CX - 150, 340, CX + 150, 380, "Continuar  [Esc]", self.alternar_pausa,
+                   color="#2f9e5b", hover="#43b872")
+        self.boton(CX - 150, 386, CX + 150, 424, "Guardar y salir  [Q]", self.salir,
+                   color="#c0392b", hover="#e04c3c")
 
     def dibujar(self):
         c = self.lienzo
         c.delete("all")
         self.botones = []
         self.dibujar_mesa()
+        self.dibujar_cuerpo()
         for carta in self.crupier + self.jugador:
             self.dibujar_carta(carta)
+        self.dibujar_brazos()
         self.dibujar_totales()
         self.dibujar_hud()
         self.dibujar_mensaje()
-        self.dibujar_controles()
+        if self.pausa:
+            self.dibujar_pausa()
+        else:
+            self.dibujar_controles()
 
     # ---------------------------------------------------------- bucle y salida
     def paso(self):
-        self.actualizar()
+        if not self.pausa:
+            self.actualizar()
         self.dibujar()
         self.despues = self.root.after(PASO_MS, self.paso)
 
@@ -513,7 +738,7 @@ class Juego:
             self.root.after_cancel(self.despues)
         except (AttributeError, tk.TclError, ValueError):
             pass
-        if self.estado in ("repartiendo", "turno", "crupier"):
+        if self.estado not in ("apuesta", "resultado"):
             self.stats["fichas"] += self.apuesta       # mano a medias: se devuelve la apuesta
         guardar_stats(self.usuario, self.stats)
         self.root.destroy()
