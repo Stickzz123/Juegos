@@ -41,7 +41,7 @@ Cómo añadir un juego nuevo:
         "descripcion" -> una frase corta
         "color"       -> color del dibujo (en formato "#rrggbb")
         "icono"       -> "bomba", "mazmorra", "billar", "ajedrez", "lucha", "cumbre",
-                         "futbol", "blackjack" o, si no, se dibujan las iniciales del nombre
+                         "salman", "futbol", "blackjack" o, si no, se dibujan las iniciales del nombre
         "categoria"   -> "videojuego", "mesa" (juegos de mesa), "deporte" o "casino"
     El juego se abre así:  python3 archivo.py --usuario NOMBRE
     Si quieres que tu juego guarde cosas por usuario, lee ese nombre de sys.argv
@@ -86,6 +86,9 @@ JUEGOS = [
     {"nombre": "Cumbre", "archivo": "Celeste/celeste.py",
      "descripcion": "Plataformas de escalada: 8 niveles hasta la cima",
      "color": "#4ab8d8", "icono": "cumbre", "categoria": "videojuego"},
+    {"nombre": "Salman", "archivo": "Salman/salman.py",
+     "descripcion": "Plataformas de acción: salta, planea y rescata gotitas",
+     "color": "#f6c453", "icono": "salman", "categoria": "videojuego"},
     {"nombre": "Billar", "archivo": "Billar/billar.py",
      "descripcion": "Bola 8: contra el bot o 2 jugadores",
      "color": "#17894a", "icono": "billar", "categoria": "mesa"},
@@ -1893,6 +1896,22 @@ class Lanzador:
             c.create_rectangle(24, 41, 30, 49, fill=color, outline="")
             c.create_line(24, 40, 18, 39, fill="#ff5a6a", width=3)                            # bufanda
             c.create_line(8, 56, 56, 56, fill=color, width=3)
+        elif juego.get("icono") == "salman":
+            # logotipo: cielo con colinas, Salman (bola amarilla con bufanda roja) y una gotita azul
+            c.create_rectangle(6, 6, 58, 58, fill="#a6dcd0", outline=BORDE)
+            c.create_rectangle(6, 6, 58, 26, fill="#c5ebdf", outline="")                      # cielo
+            c.create_oval(-4, 36, 34, 74, fill="#8fcb9e", outline="")                         # colinas
+            c.create_oval(24, 40, 70, 80, fill="#5f9f6a", outline="")
+            c.create_rectangle(6, 50, 58, 58, fill="#8b6b4a", outline="")                     # suelo
+            c.create_rectangle(6, 47, 58, 51, fill="#6fbf4a", outline="")                     # hierba
+            c.create_polygon(48, 12, 53, 22, 51, 27, 45, 27, 43, 22, fill="#58c8f5", outline="#2f8fc0")  # gotita
+            c.create_oval(46, 20, 49, 23, fill="#ffffff", outline="")
+            c.create_oval(12, 24, 38, 50, fill=color, outline="#9a6d12", width=2)              # Salman
+            c.create_oval(18, 35, 32, 48, fill="#fff0b8", outline="")                         # barriga
+            c.create_oval(21, 30, 25, 35, fill="#14121f", outline="")                         # ojos
+            c.create_oval(27, 30, 31, 35, fill="#14121f", outline="")
+            c.create_line(13, 40, 37, 38, fill="#e4572e", width=4)                            # bufanda
+            c.create_line(15, 41, 9, 46, fill="#e4572e", width=3)
         elif juego.get("icono") == "futbol":
             # logotipo: campo visto desde arriba, una ficha roja, una azul y el balón en el centro
             c.create_rectangle(6, 6, 58, 58, fill=color, outline=BORDE)
