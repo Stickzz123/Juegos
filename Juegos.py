@@ -1246,8 +1246,6 @@ class Lanzador:
             c.coords(self.aj_msg, ANCHO / 2, y0 + 388)
         elif self.aj_tab == "servidor":
             self.ajustes_servidor(c, cx0, cx1, y0)
-        elif self.nube_actual() and self.aj_tab == "usuario":     # el nombre vive en el servidor
-            self.ajustes_en_linea(c, cx0, cx1, y0)
         elif self.aj_tab == "usuario":
             self.ajustes_usuario(c, cx0, cx1, y0)
         else:
@@ -1489,6 +1487,51 @@ class Lanzador:
     def aj_avisar(self, texto, ok=False):
         self.lienzo_aj.itemconfigure(self.aj_msg, text=texto, fill=VERDE if ok else ROJO)
 
+    def guardar_nombre_servidor(self, nuevo, clave):
+        """Cambia el nombre de una cuenta que está en el servidor: primero allí (con su progreso) y luego aquí."""
+        if self.ocupado or self.sincronizando:
+            return
+        datos, viejo, cuenta = self.nube_actual(), self.usuario, self.cuenta_actual()
+
+        def trabajo():
+            return nube.cambiar_nombre(datos["url"], viejo, clave, nuevo)
+
+        def hecho(res):
+            self.ocupado = False
+            if self.usuario != viejo or self.cuenta_actual() is not cuenta:
+                return
+            n, token, error, sin_red = res or (None, None, "Algo ha fallado. Prueba otra vez.", False)
+            if sin_red:
+                return self.aj_avisar("No hay conexión con el servidor: para cambiar el nombre hace falta internet.")
+            if error:
+                return self.aj_avisar(error)
+            nombre = n or nuevo
+            usuarios = self.datos["usuarios"]
+            copia = json.loads(json.dumps(self.datos))
+            usuarios.pop(viejo.lower(), None)
+            cuenta["nombre"] = nombre
+            cuenta["nube"] = {"url": datos["url"], "token": token}
+            usuarios[nombre.lower()] = cuenta
+            self.datos["ultimo"] = nombre
+            try:
+                guardar_usuarios(self.datos)
+            except OSError:
+                self.datos.clear()
+                self.datos.update(copia)
+                return self.aj_avisar("Se cambió en el servidor, pero no he podido guardarlo aquí: "
+                                      f"cierra sesión y entra como «{nombre}».")
+            movidos, conflictos = migrar_progreso(viejo, nombre, {u for u in usuarios if u != nombre.lower()})
+            self.usuario = nombre
+            texto = f"Listo: ahora eres «{nombre}». Progreso movido: {movidos} archivo(s)."
+            if conflictos:
+                texto += f" {conflictos} no se pudieron mover porque ya existían."
+            texto += " En tus otros ordenadores, entra con el nombre nuevo."
+            self.mostrar_ajustes("usuario", texto, conflictos == 0)
+
+        self.ocupado = True
+        self.aj_avisar("Cambiando el nombre en el servidor…", True)
+        self.en_segundo_plano(trabajo, hecho)
+
     def guardar_nombre(self):
         nuevo = self.aj_entradas[0].get().strip()
         cuenta = self.cuenta_actual()
@@ -1501,6 +1544,8 @@ class Lanzador:
             return self.aj_avisar("Ese ya es tu nombre de usuario.")
         if nuevo.lower() != viejo.lower() and nuevo.lower() in usuarios:
             return self.aj_avisar("Ese usuario ya existe. Elige otro.")
+        if self.nube_actual():
+            return self.guardar_nombre_servidor(nuevo, self.aj_entradas[1].get())
         copia = json.loads(json.dumps(self.datos))              # por si hay que deshacer
         usuarios.pop(viejo.lower())
         cuenta["nombre"] = nuevo

@@ -66,6 +66,28 @@ def ruta_valida(ruta):
     return all(SEGMENTO.match(p) and p not in (".", "..") and not p.startswith(".") for p in partes)
 
 
+def renombrar_ruta(ruta, viejo, nuevo, otros, ocupadas=()):
+    """La ruta de un archivo de progreso con el nombre de usuario cambiado (igual que hace el lanzador):
+    NOMBRE.json y mazmorras_NOMBRE[_sufijo].json. Si no es de este usuario, o el destino ya existe, no cambia."""
+    carpeta, _, archivo = ruta.rpartition("/")
+    sufijos = ("", "_2j", "_perfil", "_coliseo", "_bossrush", "_coliseo_2j", "_bossrush_2j")
+    for vo, vn in ((viejo, nuevo), (re.sub(r"[^A-Za-z0-9_\-]", "_", viejo), re.sub(r"[^A-Za-z0-9_\-]", "_", nuevo))):
+        if vo == vn:
+            continue
+        destino = None
+        if archivo == vo + ".json":
+            destino = vn + ".json"
+        else:
+            for suf in sufijos:
+                if archivo == f"mazmorras_{vo}{suf}.json" and not (suf and (vo + suf).lower() in otros):
+                    destino = f"mazmorras_{vn}{suf}.json"
+                    break
+        if destino:
+            nueva = (carpeta + "/" if carpeta else "") + destino
+            return ruta if nueva in ocupadas else nueva
+    return ruta
+
+
 def picar(clave, sal):
     return hashlib.pbkdf2_hmac("sha256", clave.encode("utf-8"), bytes.fromhex(sal), VUELTAS).hex()
 
@@ -189,7 +211,7 @@ class Almacen:
                 return 409, "Ese usuario ya existe."
             sal = secrets.token_hex(16)
             self.cuentas[nombre.lower()] = {"nombre": nombre, "sal": sal, "clave": picar(clave, sal),
-                                            "creado": time.strftime("%Y-%m-%d")}
+                                            "creado": time.strftime("%Y-%m-%d"), "cambio": int(time.time())}
             self.anotar(self.altas, ip)
             try:
                 self.guardar_cuentas()
@@ -246,6 +268,58 @@ class Almacen:
                 cuenta.update(antes)
                 return 500, "El servidor no ha podido guardar la contraseña."
             return 200, cuenta["nombre"]
+
+    def cambiar_nombre(self, ip, nombre, clave, nuevo):
+        """Cambia el nombre de usuario (con la contraseña actual) y mueve el progreso guardado al nombre nuevo.
+        Las sesiones abiertas dejan de valer (la persona recibe una nueva). Devuelve (código, nombre o mensaje)."""
+        if not nombre_valido(nuevo):
+            return 400, "El usuario tiene que tener de 3 a 16 letras, números, _ o -."
+        codigo, res = self.comprobar(ip, nombre, clave)       # (también limita los intentos)
+        if codigo != 200:
+            return codigo, res
+        viejo, nuevo_min = str(nombre).lower(), nuevo.lower()
+        with self.cerrojo:
+            self.refrescar()
+            cuenta = self.cuentas.get(viejo)
+            if not isinstance(cuenta, dict):
+                return 401, "Usuario o contraseña incorrectos."
+            if nuevo == cuenta.get("nombre"):
+                return 400, "Ese ya es tu nombre de usuario."
+            if nuevo_min != viejo and nuevo_min in self.cuentas:
+                return 409, "Ese usuario ya existe. Elige otro."
+            antes = dict(cuenta)
+            f_viejo, f_nuevo = self.f_archivos(viejo), self.f_archivos(nuevo_min)
+            guardados = leer_json(f_viejo, {})
+            if not isinstance(guardados, dict):
+                guardados = {}
+            otros = [u for u in self.cuentas if u != viejo]
+            movidos = {renombrar_ruta(r, cuenta["nombre"], nuevo, otros, guardados): v for r, v in guardados.items()}
+            if len(movidos) != len(guardados):                # dos rutas habrían chocado: no se toca nada
+                return 500, "No he podido mover el progreso. Díselo a quien administra el servidor."
+            try:
+                if guardados or os.path.exists(f_viejo):
+                    escribir_json(f_nuevo, movidos)
+                cuenta["nombre"] = nuevo
+                cuenta["cambio"] = int(time.time())
+                self.cuentas.pop(viejo)
+                self.cuentas[nuevo_min] = cuenta
+                self.guardar_cuentas()
+            except OSError:
+                self.cuentas.pop(nuevo_min, None)
+                self.cuentas[viejo] = antes
+                if f_nuevo != f_viejo:
+                    try:
+                        os.remove(f_nuevo)
+                    except OSError:
+                        pass
+                return 500, "El servidor no ha podido guardar el cambio."
+            if f_nuevo != f_viejo:
+                try:
+                    os.remove(f_viejo)
+                except OSError:
+                    pass
+            self.fallos.pop("u:" + viejo, None)
+            return 200, nuevo
 
     def restablecer(self, nombre, nueva):
         """Para quien administra el servidor: pone una contraseña nueva sin saber la anterior.
@@ -394,6 +468,11 @@ def atender(a, metodo, ruta, autorizacion, cuerpo, ip):
         return 200, {"ok": True, "nombre": res, "token": a.crear_token(res.lower())}
     if ruta == "/clave":
         codigo, res = a.cambiar_clave(ip, datos.get("usuario"), datos.get("actual"), datos.get("nueva"))
+        if codigo != 200:
+            return error(codigo, res)
+        return 200, {"ok": True, "nombre": res, "token": a.crear_token(res.lower())}
+    if ruta == "/nombre":
+        codigo, res = a.cambiar_nombre(ip, datos.get("usuario"), datos.get("clave"), datos.get("nuevo"))
         if codigo != 200:
             return error(codigo, res)
         return 200, {"ok": True, "nombre": res, "token": a.crear_token(res.lower())}
