@@ -11,6 +11,9 @@ Pantalla principal (clic, flechas + Enter, o teclas 1, 2 y 3):
          Cada episodio superado abre el siguiente, y al ganar a un rival nuevo se desbloquea.
     3) Modo infinito -> un combate tras otro contra rivales y escenarios distintos, cada vez más
          difíciles, hasta que pierdas. Se guarda tu récord de victorias seguidas.
+    Online (O) -> dos ordenadores de la misma red (mismo wifi), con red.py (junto a Juegos.py).
+         El anfitrión pone las reglas (escenario, rondas y tiempo); cada uno elige luchador y colores.
+         Cada uno juega con las teclas del jugador 1 en su ordenador. Esc dos veces: abandonar.
 Hay 12 luchadores (7 al principio), cada uno con su cuerpo, su ropa y su ESTILO de combate:
   - sus puntos de velocidad, fuerza, defensa y salto,
   - un rasgo propio (doble salto, armadura, furia, bloqueo de hierro...),
@@ -50,6 +53,12 @@ import random
 import sys
 import time
 import tkinter as tk
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # red.py está junto a Juegos.py
+try:
+    import red
+except ImportError:
+    red = None
 
 # ============================================================== CONSTANTES
 ANCHO, ALTO = 960, 640
@@ -338,6 +347,10 @@ FONDOS = [   # escenarios: colores, su decorado propio, si es de noche y dónde 
 AL_AZAR = len(FONDOS)           # "escenario al azar" en la Partida rápida
 
 MODOS = ["Contra el bot", "1 contra 1 (dos personas)"]
+VARIANTES = ["Normales", "Cambiados", "Oscuros"]          # colores que se pueden elegir en online
+OPC_RONDAS = [1, 2, 3]                                    # online: rondas que hay que ganar
+TEXTO_RONDAS = ["A 1 ronda", "Al mejor de 3", "Al mejor de 5"]
+OPC_TIEMPO = [30, 45, 60, 90]                             # online: segundos por ronda
 NIVELES = ["Fácil", "Normal", "Difícil"]
 CLAVES_NIVEL = ["facil", "normal", "dificil"]
 DIF_BOT = [0.12, 0.45, 0.85]    # lo bueno que es el bot en cada nivel (0 a 1)
@@ -559,6 +572,26 @@ def paletas_de(p1, p2):
     return p1["paleta"], (paleta_alt(p2["paleta"]) if p1 is p2 else p2["paleta"])
 
 
+def variante(pj, i):
+    """Los colores del luchador: 0 = normales, 1 = cambiados, 2 = oscuros."""
+    p = pj["paleta"]
+    if i == 1:
+        return paleta_alt(p)
+    if i == 2:
+        return dict(p, traje=mezclar(p["traje"], "#1a1a2a", 0.55))
+    return p
+
+
+def paletas_online(p1, i1, p2, i2):
+    """Como paletas_de, pero con los colores que ha elegido cada uno. Si eligen el mismo luchador
+    con los mismos colores, el segundo cambia de colores para que no se confundan."""
+    if i1 == 0 and i2 == 0:
+        return paletas_de(p1, p2)
+    if p1 is p2 and i1 == i2:
+        i2 = (i2 + 1) % len(VARIANTES)
+    return variante(p1, i1), variante(p2, i2)
+
+
 def ik(s, e, a, b, lado):
     """Dos huesos de largo a y b: desde s intentan llegar a e. Devuelve (codo/rodilla, mano/pie)."""
     dx, dy = e[0] - s[0], e[1] - s[1]
@@ -687,8 +720,10 @@ def esta_desbloqueado(i, superados):
 
 
 def datos_nuevos():
-    return {"version": 2, "personaje": 1, "perfectos": 0,
+    return {"version": 2, "personaje": 1, "perfectos": 0, "ip": "",
             "infinito": {"mejor": 0, "partidas": 0, "victorias": 0},
+            "online": {"jugadas": 0, "ganadas": 0, "perdidas": 0, "rondas_favor": 0, "rondas_contra": 0,
+                       "paleta": 0, "fondo": 0, "rondas": 1, "tiempo": 2},
             "rapida": {"modo": 0, "rival": 0, "escenario": 0, "dificultad": 1,
                        "vs_bot": {k: {"ganadas": 0, "perdidas": 0} for k in CLAVES_NIVEL},
                        "humano": {"partidas": 0, "gana_j1": 0, "gana_j2": 0}},
@@ -728,6 +763,7 @@ def limpiar_datos(leido):
         dr["escenario"] = AL_AZAR
     for k in datos["infinito"]:
         datos["infinito"][k] = entero(dic(leido.get("infinito")).get(k))
+    limpiar_online(datos, leido)
     h, dh = dic(leido.get("historia")), datos["historia"]
     for k in dh:
         dh[k] = entero(h.get(k))
@@ -746,6 +782,19 @@ def limpiar_datos(leido):
     if not esta_desbloqueado(dr["rival"], dh["superados"]):
         dr["rival"] = 0
     return datos
+
+
+def limpiar_online(datos, leido):
+    """Las estadísticas y opciones online (los guardados antiguos no las tienen: se quedan a cero)."""
+    ip = leido.get("ip")
+    datos["ip"] = ip[:60] if isinstance(ip, str) else ""
+    o, lo = datos["online"], dic(leido.get("online"))
+    for k in ("jugadas", "ganadas", "perdidas", "rondas_favor", "rondas_contra"):
+        o[k] = entero(lo.get(k))
+    o["paleta"] = indice(lo.get("paleta"), 0, len(VARIANTES))
+    o["fondo"] = indice(lo.get("fondo"), 0, len(FONDOS) + 1)
+    o["rondas"] = indice(lo.get("rondas"), 1, len(OPC_RONDAS))
+    o["tiempo"] = indice(lo.get("tiempo"), 2, len(OPC_TIEMPO))
 
 
 def leer_json(ruta):
@@ -782,9 +831,10 @@ def guardar_datos(ruta, datos):
 class Proyectil:
     """Una bola (o estrella, o roca...) lanzada con un especial. Los datos vienen del especial."""
 
-    def __init__(self, dueno, x, y, direccion, datos):
+    def __init__(self, dueno, x, y, direccion, datos, clave=""):
         self.dueno = dueno
         self.datos = datos
+        self.clave = clave                  # el especial que la lanzó (esp1 o esp2), para el online
         self.x, self.y = float(x), float(y)
         self.vx = direccion * datos["vel"]
         self.radio = datos["radio"]
@@ -1246,8 +1296,9 @@ class IA:
 class Combate:
     """Un combate completo: rondas, golpes, bolas de energía, reloj. No sabe nada de dibujar."""
 
-    def __init__(self, nombres, pjs, paletas, ias, rondas=RONDAS_PARA_GANAR):
+    def __init__(self, nombres, pjs, paletas, ias, rondas=RONDAS_PARA_GANAR, tiempo=TIEMPO_RONDA):
         self.rondas = rondas                        # rondas que hay que ganar (el modo infinito usa 1)
+        self.tiempo = tiempo                        # segundos por ronda
         self.nombres = nombres
         self.ias = ias                              # una IA por luchador (None si lo maneja una persona)
         self.lu = [Luchador(0, pjs[0], paletas[0]), Luchador(1, pjs[1], paletas[1])]
@@ -1263,7 +1314,7 @@ class Combate:
         self.lu[1].reiniciar(660, -1)
         self.bolas = []
         self.efectos = []
-        self.reloj = TIEMPO_RONDA * FPS
+        self.reloj = self.tiempo * FPS
         self.fase = "intro"                         # intro, pelea, fin_ronda
         self.t_fase = 0
         self.parada = 0
@@ -1313,10 +1364,10 @@ class Combate:
     def lanzar_bolas(self):
         for l in self.lu:
             if l.lanza:
-                datos = l.ataques[l.lanza]
-                l.lanza = None
+                clave, l.lanza = l.lanza, None
+                datos = l.ataques[clave]
                 for altura in datos["alturas"]:
-                    self.bolas.append(Proyectil(l.idx, l.x + l.cara * 46, l.y - altura, l.cara, datos))
+                    self.bolas.append(Proyectil(l.idx, l.x + l.cara * 46, l.y - altura, l.cara, datos, clave))
 
     def mover_bolas(self):
         for b in self.bolas:
@@ -1435,6 +1486,180 @@ class Combate:
         if self.ganador_ronda is not None:          # si hubo empate, se repite la ronda
             self.ronda += 1
         self.nueva_ronda()
+
+
+# ============================================================== ONLINE (lógica: fotos del combate y mando remoto)
+# El ANFITRIÓN simula el combate de verdad. El INVITADO solo manda sus teclas y dibuja
+# lo que le llega en las "fotos" (30 por segundo) sobre un Combate "espejo".
+ESTADOS = ["quieto", "andar", "agachado", "salto", "ataque", "golpeado", "caido", "ko", "victoria"]
+FASES = ["intro", "pelea", "fin_ronda"]
+FLECHAS = ("izq", "der", "arr", "abj")
+GOLPES = ("punio", "patada", "esp")
+TIPOS_EFECTO = ("golpe", "choque", "bloqueo", "polvo", "onda", "humo", "anillo", "vel", "contra")
+
+
+def r1(v):
+    """Un número redondeado a una cifra decimal (para que la foto ocupe poco)."""
+    return round(float(v), 1)
+
+
+def foto_luchador(l):
+    marcas = int(l.en_bloqueo) | int(l.tumbado) << 1 | int(l.postura_baja) << 2 | int(l.gano) << 3
+    return [r1(l.x), r1(l.y), r1(l.vx), r1(l.vy), l.cara, ESTADOS.index(l.estado), l.ataque or "", l.f, l.t,
+            l.vida, r1(l.vida_vis), r1(l.energia), l.destello, marcas, l.aturdido, l.inv]
+
+
+def foto_efecto(ef):
+    return [ef["tipo"], r1(ef["x"]), r1(ef["y"]), ef["t"], round(ef.get("rot", 0.0), 2), ef.get("dur", 12),
+            ef.get("cara", 1), int(bool(ef.get("grande")))]
+
+
+def foto_combate(cb):
+    """Todo lo que necesita el invitado para dibujar el combate (solo números y textos cortos).
+    Los efectos nuevos se mandan una sola vez (se marcan como enviados)."""
+    nuevos = []
+    for ef in cb.efectos:
+        if not ef.get("env"):
+            ef["env"] = True
+            nuevos.append(foto_efecto(ef))
+    g = -1 if cb.ganador_ronda is None else cb.ganador_ronda
+    return {"c": [FASES.index(cb.fase), cb.t_fase, cb.reloj, cb.ronda, cb.victorias[0], cb.victorias[1],
+                  cb.motivo, g, int(cb.perfecto)],
+            "l": [foto_luchador(l) for l in cb.lu],
+            "b": [[b.dueno, b.clave, r1(b.x), r1(b.y), r1(b.vx), b.t] for b in cb.bolas],
+            "e": nuevos}
+
+
+def poner_luchador(l, d):
+    """Copia en el luchador espejo lo que dice la foto (la posición se acerca poco a poco)."""
+    x, y = float(d[0]), float(d[1])
+    l.vx, l.vy = float(d[2]), float(d[3])
+    l.cara = 1 if int(d[4]) >= 0 else -1
+    l.estado = ESTADOS[int(d[5])]
+    l.ataque = d[6] if d[6] in l.ataques else None
+    if l.estado == "ataque" and l.ataque is None:
+        l.estado = "quieto"
+    l.f, l.t = int(d[7]), int(d[8])
+    l.vida = int(limitar(int(d[9]), 0, VIDA))
+    l.vida_vis, l.energia = float(d[10]), float(d[11])
+    l.destello = int(d[12])
+    marcas = int(d[13])
+    l.en_bloqueo, l.tumbado = bool(marcas & 1), bool(marcas & 2)
+    l.postura_baja, l.gano = bool(marcas & 4), bool(marcas & 8)
+    l.aturdido, l.inv = int(d[14]), int(d[15])
+    if getattr(l, "meta", None) is None or abs(x - l.x) > 80 or abs(y - l.y) > 80:
+        l.x, l.y = x, y                         # salto grande (ronda nueva, teletransporte): sin suavizar
+    l.meta = [x, y]
+
+
+def bola_de(cb, d):
+    dueno, clave = int(d[0]) % 2, d[1]
+    datos = cb.lu[dueno].ataques.get(clave)
+    if not datos or datos["tipo"] != "bola":
+        return None
+    vx = float(d[4])
+    b = Proyectil(dueno, float(d[2]), float(d[3]), 1 if vx > 0 else -1, datos, clave)
+    b.vx, b.t = vx, int(d[5])
+    return b
+
+
+def efecto_de(d):
+    if d[0] not in TIPOS_EFECTO:
+        return None
+    return {"tipo": d[0], "x": float(d[1]), "y": float(d[2]), "t": int(d[3]), "rot": float(d[4]),
+            "dur": int(limitar(int(d[5]), 1, 60)), "cara": 1 if int(d[6]) >= 0 else -1, "grande": bool(d[7])}
+
+
+def aplicar_foto(cb, foto):
+    """En el invitado: copia la foto en el Combate espejo. Si algo viene mal, salta ValueError & co."""
+    g = foto["c"]
+    cb.fase = FASES[int(g[0])]
+    cb.t_fase, cb.reloj, cb.ronda = int(g[1]), int(g[2]), int(g[3])
+    cb.victorias = [int(g[4]), int(g[5])]
+    cb.motivo = str(g[6])[:20]
+    cb.ganador_ronda = None if int(g[7]) < 0 else int(g[7]) % 2
+    cb.perfecto = bool(g[8])
+    for l, d in zip(cb.lu, foto["l"]):
+        poner_luchador(l, d)
+    cb.bolas = [b for b in (bola_de(cb, d) for d in foto["b"][:12]) if b]
+    for d in foto["e"][:20]:
+        ef = efecto_de(d)
+        if ef:
+            cb.efectos.append(ef)
+
+
+def avanzar_espejo(cb):
+    """En el invitado, entre foto y foto: todo sigue moviéndose suave (lo corrige la foto siguiente)."""
+    for l in cb.lu:
+        l.t += 1
+        if l.estado == "ataque":
+            l.f += 1
+        if l.destello > 0:
+            l.destello -= 1
+        meta = getattr(l, "meta", None)
+        if meta is None:
+            continue
+        meta[0] += l.vx                         # se adivina por dónde irá...
+        if meta[1] < SUELO or l.vy < 0:
+            l.vy += GRAVEDAD
+            meta[1] = min(float(SUELO), meta[1] + l.vy)
+        l.x += (meta[0] - l.x) * 0.5            # ...y se va hacia allí poco a poco
+        l.y += (meta[1] - l.y) * 0.5
+    for b in cb.bolas:
+        b.x += b.vx
+        b.t += 1
+    cb.t_fase += 1
+    if cb.fase == "pelea":
+        cb.reloj = max(0, cb.reloj - 1)
+    cb.envejecer_efectos()
+
+
+class MandoRemoto:
+    """En el anfitrión: las teclas del invitado. Llegan las flechas que mantiene y cuántas veces ha
+    pulsado cada golpe en total; así ningún toque corto se pierde aunque pulse y suelte entre dos envíos."""
+
+    def __init__(self):
+        self.flechas = {k: False for k in FLECHAS}
+        self.vistas = [0, 0, 0]                 # pulsaciones de puño, patada y especial ya contadas
+        self.pend = [0, 0, 0]                   # pulsaciones que aún no ha usado el combate
+
+    def llega(self, msg):
+        k = str(msg.get("k", ""))
+        for i, n in enumerate(FLECHAS):
+            self.flechas[n] = k[i:i + 1] == "1"
+        cuenta = msg.get("n")
+        for i in range(3):
+            total = entero(cuenta[i])
+            if total > self.vistas[i]:
+                self.pend[i] = min(self.pend[i] + total - self.vistas[i], 3)
+                self.vistas[i] = total
+
+    def tirar(self):
+        """Fuera de la pelea (cuenta atrás, fin de ronda) los golpes pedidos no valen, como en local."""
+        self.pend = [0, 0, 0]
+
+    def entrada(self, usar):
+        ent = entrada_vacia()
+        ent.update(self.flechas)
+        if ent["izq"] and ent["der"]:
+            ent["izq"] = ent["der"] = False
+        if usar:
+            for i, k in enumerate(GOLPES):
+                if self.pend[i]:
+                    ent[k] = True
+                    self.pend[i] -= 1
+        return ent
+
+
+def leer_inicio(msg):
+    """Las reglas del combate que manda el anfitrión, comprobadas. Salta ValueError & co. si vienen mal."""
+    pj = [indice(v, 0, len(PERSONAJES)) for v in msg["pj"][:2]]
+    pal = [indice(v, 0, len(VARIANTES)) for v in msg["pal"][:2]]
+    nom = [str(n)[:16] or "Rival" for n in msg["nom"][:2]]
+    if len(pj) < 2 or len(pal) < 2 or len(nom) < 2:
+        raise ValueError("inicio incompleto")
+    return {"pj": pj, "pal": pal, "nom": nom, "fondo": indice(msg["fondo"], 0, len(FONDOS)),
+            "rondas": int(limitar(int(msg["rondas"]), 1, 3)), "tiempo": int(limitar(int(msg["tiempo"]), 10, 99))}
 
 
 # ============================================================== DIBUJO (ayudantes de la clase Juego)
@@ -2406,6 +2631,18 @@ class Juego:
         self.teclas = set()         # teclas pulsadas ahora
         self.nuevas = set()         # teclas recién pulsadas (para los golpes)
         self.pendientes = {}        # soltar-tecla que espera (en Linux las teclas repiten)
+        self.red = None             # online: la conexión con el otro ordenador (red.py)
+        self.rol = "anfitrion"      # online: anfitrion (simula el combate) o invitado (solo lo dibuja)
+        self.rival_nombre = ""
+        self.rival_elige = self.reglas_rival = self.reglas_online = None
+        self.mando = MandoRemoto()
+        self.mis_golpes = [0, 0, 0]
+        self.ultimo_envio, self.t_envio, self.t_sala, self.t_foto = None, 0.0, 0.0, 0.0
+        self.partida_viva = self.rival_fuera = False
+        self.revancha = [False, False]
+        self.texto_base = ""
+        self.esc_hasta = 0.0
+        self.n_paso = 0
 
         self.root.bind("<KeyPress>", self.al_tecla)
         self.root.bind("<KeyRelease>", self.al_soltar_tecla)
@@ -2428,23 +2665,36 @@ class Juego:
         guardar_datos(self.ruta, self.datos)
 
     def cerrar(self):
+        if self.red is not None:                  # online: cerrar la ventana a mitad es abandonar
+            if self.estado == "juego" and self.modo == "online" and self.partida_viva:
+                self.enviar("abandono")
+                self.contar_online(False)
+            self.cerrar_red()
         self.guardar()
         self.root.destroy()
 
     # ---------------------------------------------------------- bucle: 60 pasos por segundo
     def bucle(self):
-        if self.estado == "juego":
-            self.actualizar()
-            if self.estado == "juego":
-                self.dibujar()
+        self.un_paso()
         self.proximo += 1.0 / FPS
         espera = int((self.proximo - time.monotonic()) * 1000)
         if espera < -100:                       # si vamos muy tarde, no intentamos recuperar
             self.proximo = time.monotonic()
         self.root.after(max(1, espera), self.bucle)
 
+    def un_paso(self):
+        if self.red is not None:                  # online: los mensajes llegan en cualquier pantalla
+            self.atender_red()
+        if self.estado == "juego":
+            self.actualizar()
+            if self.estado == "juego":
+                self.dibujar()
+
     # ---------------------------------------------------------- lógica de la partida
     def actualizar(self):
+        if self.modo == "online":
+            self.actualizar_online()
+            return
         cb = self.combate
         ents = [self.entrada_humana(0), self.entrada_humana(1) if self.modo == "humano" else None]
         consumir = cb.parada == 0                # durante la parada del golpe se guardan las pulsaciones
@@ -2468,15 +2718,17 @@ class Juego:
             ent["izq"] = ent["der"] = False
         return ent
 
-    def iniciar_combate(self, modo, p1, p2, fondo, ia, volver, rondas=RONDAS_PARA_GANAR):
-        """modo: 'bot', 'humano', 'historia' o 'infinito'."""
+    def iniciar_combate(self, modo, p1, p2, fondo, ia, volver, rondas=RONDAS_PARA_GANAR, tiempo=TIEMPO_RONDA,
+                        paletas=None, nombres=None):
+        """modo: 'bot', 'humano', 'historia', 'infinito' u 'online'."""
         self.modo, self.volver, self.pjs = modo, volver, (p1, p2)
         n1, n2 = p1["nombre"], p2["nombre"]
         if modo == "humano":
             n1, n2 = "J1 · " + n1, "J2 · " + n2
         elif modo in ("bot", "infinito"):
             n2 += " (bot)"
-        self.combate = Combate([n1, n2], [p1, p2], paletas_de(p1, p2), [None, ia], rondas)
+        self.combate = Combate(nombres or [n1, n2], [p1, p2], paletas or paletas_de(p1, p2), [None, ia], rondas,
+                               tiempo)
         self.estado = "juego"
         self.items = []
         self.teclas.clear()
@@ -2602,6 +2854,393 @@ class Juego:
         self.estado, self.foco = "resultado", 0
         self.dibujar_resultado()
 
+    # ---------------------------------------------------------- ONLINE: conectar y sala
+    def abrir_online(self):
+        """Botón «Online (O)»: abre la ventanita de red.py para crear o unirse a una partida."""
+        if red is None:
+            self.mostrar_resultado("Para jugar online hace falta el archivo red.py junto a Juegos.py.",
+                                   [("Volver", lambda: self.ir_a("menu"))])
+            return
+        try:
+            conexion, ip = red.dialogo(self.root, "lucha", self.usuario, self.datos.get("ip", ""))
+        except Exception as e:                    # que un fallo de la ventana de red no cierre el juego
+            print(f"Error en la ventana de red: {e}")
+            conexion, ip = None, self.datos.get("ip", "")
+        self.datos["ip"] = str(ip or "")[:60]
+        self.guardar()
+        if conexion is not None:
+            self.empezar_online(conexion)
+        else:
+            self.ir_a("menu")
+
+    def empezar_online(self, conexion):
+        self.red = conexion
+        self.rol = getattr(conexion, "rol", "invitado")
+        self.rival_nombre = str(getattr(conexion, "rival", "Rival"))[:16] or "Rival"
+        self.rival_elige = None                   # el luchador y los colores que ha elegido el otro
+        self.reglas_rival = None                  # (invitado) las reglas que va poniendo el anfitrión
+        self.mando = MandoRemoto()                # (anfitrión) las teclas del invitado
+        self.mis_golpes = [0, 0, 0]               # (invitado) cuántas veces he pulsado cada golpe
+        self.ultimo_envio, self.t_envio, self.t_sala = None, 0.0, 0.0
+        self.partida_viva = False
+        self.rival_fuera = False
+        self.ir_a("sala")
+        self.mandar_sala()
+
+    def enviar(self, t, **datos):
+        """Manda un mensaje al otro sin que un fallo de red pare el juego."""
+        if self.red is None:
+            return False
+        try:
+            return self.red.enviar(t, **datos)
+        except Exception as e:
+            print(f"No se ha podido enviar: {e}")
+            return False
+
+    def recibir(self):
+        if self.red is None:
+            return []
+        try:
+            return [m for m in self.red.recibir() if isinstance(m, dict)]
+        except Exception as e:
+            print(f"No se ha podido recibir: {e}")
+            return []
+
+    def cerrar_red(self):
+        if self.red is not None:
+            try:
+                self.red.cerrar()
+            except Exception:
+                pass
+        self.red = None
+
+    def salir_online(self):
+        self.cerrar_red()
+        self.ir_a("menu")
+
+    def mandar_sala(self):
+        """Lo que he elegido (y, si soy el anfitrión, las reglas)."""
+        o = self.datos["online"]
+        self.enviar("elige", pj=self.datos["personaje"], pal=o["paleta"])
+        if self.rol == "anfitrion":
+            self.enviar("reglas", fondo=o["fondo"], rondas=o["rondas"], tiempo=o["tiempo"])
+        self.t_sala = time.monotonic()
+
+    def cambiar_pj_online(self, d):
+        self.cambiar_pj(self.datos, "personaje", d)
+        self.mandar_sala()
+
+    def cambiar_online(self, clave, d, tope):
+        self.cambiar_num(self.datos["online"], clave, d, tope)
+        self.mandar_sala()
+
+    # ---------------------------------------------------------- ONLINE: mensajes que llegan
+    def atender_red(self):
+        for msg in self.recibir():
+            hacer = {"elige": self.llega_elige, "reglas": self.llega_reglas, "inicio": self.llega_inicio,
+                     "teclas": self.llega_teclas, "foto": self.llega_foto, "fin": self.llega_fin,
+                     "revancha": self.llega_revancha, "abandono": self.llega_abandono,
+                     "_desconectado": self.llega_desconexion}.get(msg.get("t"))
+            if hacer is None:
+                continue
+            try:
+                hacer(msg)
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+                print(f"Mensaje de red raro ({msg.get('t')}): {e}")     # se ignora y se sigue jugando
+            if self.red is None:
+                return
+        if self.estado == "sala" and time.monotonic() - self.t_sala > 1.0:
+            self.mandar_sala()                    # se repite cada segundo por si algo no llegó
+
+    def llega_elige(self, msg):
+        nuevo = (indice(msg["pj"], 0, len(PERSONAJES)), indice(msg["pal"], 0, len(VARIANTES)))
+        if nuevo != self.rival_elige:
+            self.rival_elige = nuevo
+            if self.estado == "sala":
+                self.redibujar()
+
+    def llega_reglas(self, msg):
+        nuevo = {"fondo": indice(msg["fondo"], 0, len(FONDOS) + 1), "rondas": indice(msg["rondas"], 1, len(OPC_RONDAS)),
+                 "tiempo": indice(msg["tiempo"], 2, len(OPC_TIEMPO))}
+        if nuevo != self.reglas_rival:
+            self.reglas_rival = nuevo
+            if self.estado == "sala":
+                self.redibujar()
+
+    def llega_inicio(self, msg):
+        if self.rol == "invitado" and self.estado in ("sala", "resultado"):
+            self.iniciar_online(leer_inicio(msg))
+
+    def llega_teclas(self, msg):
+        if self.rol == "anfitrion":
+            self.mando.llega(msg)
+
+    def llega_foto(self, msg):
+        if self.rol == "invitado" and self.estado == "juego" and self.modo == "online":
+            aplicar_foto(self.combate, msg)
+            self.t_foto = time.monotonic()
+
+    def llega_fin(self, msg):
+        if self.rol == "invitado" and self.estado == "juego" and self.modo == "online":
+            self.combate.victorias = [entero(v) for v in msg["v"][:2]]
+            self.terminar_online(indice(msg["g"], 0, 2))
+
+    def llega_revancha(self, msg):
+        self.revancha[1] = True
+        if self.estado == "resultado" and self.texto_base:
+            self.mostrar_revancha()
+
+    def llega_abandono(self, msg):
+        if self.estado == "juego" and self.modo == "online" and self.partida_viva:
+            self.fin_por_red(True, f"{self.rival_nombre} ha abandonado el combate. ¡Ganas tú!")
+
+    def llega_desconexion(self, msg):
+        motivo = str(msg.get("motivo", ""))[:80]
+        self.rival_fuera = True
+        if self.estado == "juego" and self.modo == "online" and self.partida_viva:
+            self.fin_por_red(True, f"Tu rival se ha desconectado. ¡Ganas tú!  ({motivo})")
+        elif self.estado == "resultado" and self.texto_base:
+            self.texto_base += "  Tu rival se ha ido."
+            self.mostrar_resultado(self.texto_base, [("Volver al menú", self.salir_online)])
+        elif self.estado == "sala":
+            self.mostrar_resultado(f"Tu rival se ha desconectado.  ({motivo})", [("Volver al menú", self.salir_online)])
+        self.cerrar_red()
+
+    # ---------------------------------------------------------- ONLINE: empezar el combate
+    def lanzar_online(self):
+        """(Anfitrión) Monta el combate con las reglas de la sala y se lo manda al invitado."""
+        if self.rival_elige is None:
+            return
+        o = self.datos["online"]
+        fondo = o["fondo"] if o["fondo"] < len(FONDOS) else random.randrange(len(FONDOS))
+        ini = {"pj": [self.datos["personaje"], self.rival_elige[0]], "pal": [o["paleta"], self.rival_elige[1]],
+               "nom": [self.usuario[:16], self.rival_nombre], "fondo": fondo,
+               "rondas": OPC_RONDAS[o["rondas"]], "tiempo": OPC_TIEMPO[o["tiempo"]]}
+        self.reglas_online = ini                  # para la revancha: las mismas
+        self.enviar("inicio", **ini)
+        self.iniciar_online(ini)
+
+    def iniciar_online(self, ini):
+        p1, p2 = PERSONAJES[ini["pj"][0]], PERSONAJES[ini["pj"][1]]
+        yo = 0 if self.rol == "anfitrion" else 1
+        nombres = [f"{ini['nom'][i]} · {(p1, p2)[i]['nombre']}" + (" (tú)" if i == yo else "") for i in (0, 1)]
+        pal = paletas_online(p1, ini["pal"][0], p2, ini["pal"][1])
+        self.iniciar_combate("online", p1, p2, ini["fondo"], None, "menu", ini["rondas"], ini["tiempo"], pal, nombres)
+        self.reglas_actuales = ini
+        self.partida_viva = True
+        self.revancha = [False, False]            # [la pido yo, la pide el rival]
+        self.texto_base = ""
+        self.esc_hasta = 0.0                      # hasta cuándo vale el segundo Esc para abandonar
+        self.n_paso = 0
+        self.t_foto = time.monotonic()
+        self.mando.tirar()
+
+    # ---------------------------------------------------------- ONLINE: cada paso del combate
+    def actualizar_online(self):
+        if self.rol == "anfitrion":
+            self.paso_anfitrion()
+        else:
+            self.paso_invitado()
+
+    def paso_anfitrion(self):
+        cb = self.combate
+        if cb.fase != "pelea":
+            self.mando.tirar()
+        usar = cb.parada == 0 and cb.fase == "pelea"
+        ents = [self.entrada_humana(0), self.mando.entrada(usar)]
+        consumir = cb.parada == 0
+        cb.paso(ents)
+        if consumir:
+            self.nuevas.clear()
+        self.n_paso += 1
+        if self.n_paso % 2 == 0 or cb.fin:        # 30 fotos por segundo
+            self.enviar("foto", **foto_combate(cb))
+        if cb.fin:
+            self.enviar("fin", g=cb.ganador, v=cb.victorias)
+            self.terminar_online(cb.ganador)
+
+    def paso_invitado(self):
+        ent = self.entrada_humana(0)
+        self.nuevas.clear()
+        for i, k in enumerate(GOLPES):
+            if ent[k]:
+                self.mis_golpes[i] += 1
+        envio = ("".join("1" if ent[k] else "0" for k in FLECHAS), tuple(self.mis_golpes))
+        ahora = time.monotonic()
+        if envio != self.ultimo_envio or ahora - self.t_envio > 0.5:     # al cambiar, y cada medio segundo
+            self.enviar("teclas", k=envio[0], n=list(envio[1]))
+            self.ultimo_envio, self.t_envio = envio, ahora
+        avanzar_espejo(self.combate)
+
+    # ---------------------------------------------------------- ONLINE: abandonar, fin y revancha
+    def esc_online(self):
+        """Esc una vez: aviso. Esc otra vez antes de 4 segundos: abandonar."""
+        ahora = time.monotonic()
+        if ahora < self.esc_hasta:
+            self.abandonar()
+        else:
+            self.esc_hasta = ahora + 4.0
+
+    def abandonar(self):
+        self.enviar("abandono")
+        self.fin_por_red(False, f"Has abandonado el combate. Gana {self.rival_nombre}.")
+
+    def contar_online(self, gane):
+        """Estadísticas aparte: lo online no desbloquea nada ni cuenta para la historia."""
+        if not self.partida_viva:
+            return
+        self.partida_viva = False
+        yo = 0 if self.rol == "anfitrion" else 1
+        o, v = self.datos["online"], self.combate.victorias
+        o["jugadas"] += 1
+        o["ganadas" if gane else "perdidas"] += 1
+        o["rondas_favor"] += v[yo]
+        o["rondas_contra"] += v[1 - yo]
+        self.guardar()
+
+    def fin_por_red(self, gane, texto):
+        """El combate acaba porque alguien se va (abandono, desconexión): sin revancha."""
+        self.contar_online(gane)
+        self.cerrar_red()
+        self.texto_base = ""
+        self.mostrar_resultado(texto, [("Volver al menú", self.salir_online)])
+
+    def terminar_online(self, g):
+        yo = 0 if self.rol == "anfitrion" else 1
+        self.contar_online(g == yo)
+        v = self.combate.victorias
+        if g == yo:
+            texto = f"¡Has ganado a {self.rival_nombre}!  ({v[yo]} - {v[1 - yo]})"
+        else:
+            texto = f"{self.rival_nombre} te ha ganado.  ({v[yo]} - {v[1 - yo]})"
+        self.texto_base = texto
+        self.mostrar_revancha()
+
+    def mostrar_revancha(self):
+        """La pantalla de resultado online, según quién ha pedido la revancha."""
+        if self.rival_fuera or self.red is None:
+            self.mostrar_resultado(self.texto_base, [("Volver al menú", self.salir_online)])
+            return
+        yo, el = self.revancha
+        texto, boton = self.texto_base, "Revancha"
+        if yo and not el:
+            texto += f"  Esperando a que {self.rival_nombre} acepte la revancha..."
+            boton = "Revancha pedida"
+        elif el and not yo:
+            texto += f"  ¡{self.rival_nombre} quiere la revancha!"
+            boton = "Aceptar revancha"
+        self.mostrar_resultado(texto, [(boton, self.pedir_revancha), ("Volver al menú", self.salir_online)])
+        if yo and el and self.rol == "anfitrion":
+            self.iniciar_revancha()
+
+    def pedir_revancha(self):
+        if self.revancha[0] or self.red is None:
+            return
+        self.revancha[0] = True
+        self.enviar("revancha")
+        self.mostrar_revancha()
+
+    def iniciar_revancha(self):
+        """(Anfitrión) Los dos la quieren: mismo combate, mismas reglas."""
+        ini = self.reglas_online
+        self.enviar("inicio", **ini)
+        self.iniciar_online(ini)
+
+    # ---------------------------------------------------------- ONLINE: dibujo de la sala y avisos
+    def nombre_reglas(self, r):
+        fondo = FONDOS[r["fondo"]]["nombre"] if r["fondo"] < len(FONDOS) else "Al azar"
+        return fondo, TEXTO_RONDAS[r["rondas"]], f"{OPC_TIEMPO[r['tiempo']]} s por ronda"
+
+    def dibujar_sala(self):
+        c, d = self.canvas, self.datos
+        o = d["online"]
+        anf = self.rol == "anfitrion"
+        reglas = o if anf else self.reglas_rival
+        fondo = reglas["fondo"] if reglas and reglas["fondo"] < len(FONDOS) else 1
+        self.preparar(fondo)
+        self.titulo(480, 40, "ONLINE", ORO, 34)
+        papel = "eres el anfitrión: tú pones las reglas" if anf else "eres el invitado"
+        c.create_text(480, 78, text=f"Contra {self.rival_nombre}  ·  {papel}", fill="#e6e9f5",
+                      font=(FUENTE, 12, "bold"), tags="ui")
+        x0, x1 = 290, 670
+        mio = PERSONAJES[d["personaje"]]
+        self.item(x0, 98, x1, 142, f"Tu luchador:  ◀  {mio['nombre']}  ▶", lambda dd: self.cambiar_pj_online(dd), 14,
+                  selector=True)
+        self.item(x0, 150, x1, 194, f"Colores:  ◀  {VARIANTES[o['paleta']]}  ▶",
+                  lambda dd: self.cambiar_online("paleta", dd, len(VARIANTES)), 14, selector=True)
+        if anf:
+            self.sala_anfitrion(x0, x1)
+        else:
+            self.sala_invitado(x0, x1)
+        self.item(x0, 446, x1, 490, "Salir", lambda dd: self.salir_online(), 14)
+        self.panel(150, 504, 810, 532)
+        c.create_text(480, 518, fill="#c3c8de", font=(FUENTE, 10, "bold"), tags="ui",
+                      text=f"Tus partidas online: {o['jugadas']} jugadas · {o['ganadas']} ganadas · {o['perdidas']} "
+                           f"perdidas · rondas {o['rondas_favor']} a favor, {o['rondas_contra']} en contra")
+        self.fichas_sala(mio)
+
+    def sala_anfitrion(self, x0, x1):
+        o = self.datos["online"]
+        fondo, rondas, tiempo = self.nombre_reglas(o)
+        filas = [(f"Escenario:  ◀  {fondo}  ▶", "fondo", len(FONDOS) + 1),
+                 (f"Rondas:  ◀  {rondas}  ▶", "rondas", len(OPC_RONDAS)),
+                 (f"Tiempo:  ◀  {tiempo}  ▶", "tiempo", len(OPC_TIEMPO))]
+        for k, (texto, clave, tope) in enumerate(filas):
+            self.item(x0, 202 + k * 52, x1, 246 + k * 52, texto,
+                      lambda dd, cl=clave, tp=tope: self.cambiar_online(cl, dd, tp), 14, selector=True)
+        listo = self.rival_elige is not None
+        self.item(x0, 384, x1, 436, "¡EMPEZAR!" if listo else f"Esperando a {self.rival_nombre}...",
+                  lambda dd: self.lanzar_online(), 18, activo=listo)
+
+    def sala_invitado(self, x0, x1):
+        c = self.canvas
+        self.panel(x0, 202, x1, 436)
+        c.create_text(480, 232, text="Esperando al anfitrión...", fill=ORO, font=(FUENTE, 17, "bold"), tags="ui")
+        c.create_text(480, 262, text=f"{self.rival_nombre} pone las reglas y empieza el combate.", fill="#e6e9f5",
+                      font=(FUENTE, 11), tags="ui")
+        if self.reglas_rival:
+            for k, texto in enumerate(self.nombre_reglas(self.reglas_rival)):
+                c.create_text(480, 310 + k * 30, text=texto, fill="white", font=(FUENTE, 13, "bold"), tags="ui")
+        c.create_text(480, 414, text="Tú eliges tu luchador y tus colores.", fill="#aab0c8", font=(FUENTE, 10),
+                      tags="ui")
+
+    def fichas_sala(self, mio):
+        """Mi luchador a la izquierda y el del rival a la derecha, con los colores que tendrán."""
+        c, o = self.canvas, self.datos["online"]
+        mia = (self.datos["personaje"], o["paleta"])
+        if self.rival_elige is None:
+            pal_mia = variante(mio, o["paleta"])
+        else:
+            orden = (mia, self.rival_elige) if self.rol == "anfitrion" else (self.rival_elige, mia)
+            pals = paletas_online(PERSONAJES[orden[0][0]], orden[0][1], PERSONAJES[orden[1][0]], orden[1][1])
+            pal_mia, pal_rival = (pals[0], pals[1]) if self.rol == "anfitrion" else (pals[1], pals[0])
+        self.ficha(140, mio, "TÚ")
+        self.figura(mio, pal_mia, 140, 1)
+        if self.rival_elige is None:
+            self.panel(706, 70, 934, 362)
+            c.create_text(820, 200, text="?", fill=ORO, font=(FUENTE, 60, "bold"), tags="ui")
+            c.create_text(820, 280, text=f"{self.rival_nombre} está eligiendo...", width=200, justify="center",
+                          fill="#e6e9f5", font=(FUENTE, 11), tags="ui")
+            return
+        rival = PERSONAJES[self.rival_elige[0]]
+        self.ficha(820, rival, self.rival_nombre.upper())
+        self.figura(rival, pal_rival, 820, -1)
+
+    def dibujar_avisos_online(self):
+        """Encima del combate: contra quién juegas, el aviso de abandonar y si llegan datos."""
+        c = self.canvas
+        ahora = time.monotonic()
+        c.create_text(480, 100, text=f"ONLINE contra {self.rival_nombre}  ·  Esc dos veces: abandonar",
+                      fill="#e6e9f5", font=(FUENTE, 10, "bold"), tags="d")
+        if ahora < self.esc_hasta:
+            c.create_rectangle(270, 330, 690, 392, fill=PANEL, outline=ROJO, width=3, tags="d")
+            c.create_text(480, 352, text="¿Abandonar el combate?", fill="white", font=(FUENTE, 15, "bold"), tags="d")
+            c.create_text(480, 376, text=f"Pulsa Esc otra vez ({math.ceil(self.esc_hasta - ahora)} s)", fill=ORO,
+                          font=(FUENTE, 11, "bold"), tags="d")
+        if self.rol == "invitado" and ahora - self.t_foto > 1.0:
+            c.create_text(480, 420, text="Esperando datos del anfitrión...", fill=ORO, font=(FUENTE, 14, "bold"),
+                          tags="d")
+
     # ---------------------------------------------------------- teclado y ratón
     def al_tecla(self, e):
         k = e.keysym.lower()
@@ -2611,13 +3250,13 @@ class Juego:
         elif k not in self.teclas:
             self.nuevas.add(k)
         self.teclas.add(k)
-        if repetida and k in ("return", "kp_enter", "space", "escape", "p", "1", "2"):
+        if repetida and k in ("return", "kp_enter", "space", "escape", "p", "1", "2", "3", "o"):
             return
         est = self.estado
         if k == "escape":
             self.atras()
         elif est == "juego":
-            if k == "p":
+            if k == "p" and self.modo != "online":         # online no hay pausa
                 self.atras()
         elif est == "dialogo":
             if k in ("return", "kp_enter", "space"):
@@ -2630,6 +3269,8 @@ class Juego:
             self.ir_a("historia")
         elif est == "menu" and k == "3":
             self.ir_a("infinito")
+        elif est == "menu" and k == "o":
+            self.abrir_online()
         elif k in ("up", "down", "left", "right", "return", "kp_enter"):
             self.navegar(k)
 
@@ -2654,6 +3295,10 @@ class Juego:
             self.ir_a("menu")
         elif est == "dialogo":
             self.fin_dialogo()
+        elif est == "sala":
+            self.salir_online()
+        elif est == "juego" and self.modo == "online":
+            self.esc_online()
         elif est == "juego":
             self.estado, self.foco = "pausa", 0
             self.dibujar_pausa()
@@ -2731,7 +3376,7 @@ class Juego:
 
     def redibujar(self):
         {"menu": self.dibujar_menu, "rapida": self.dibujar_rapida, "historia": self.dibujar_historia,
-         "infinito": self.dibujar_infinito, "dialogo": self.dibujar_dialogo, "pausa": self.dibujar_pausa,
+         "infinito": self.dibujar_infinito, "sala": self.dibujar_sala, "dialogo": self.dibujar_dialogo, "pausa": self.dibujar_pausa,
          "resultado": self.dibujar_resultado}.get(self.estado, lambda: None)()
 
     def ir_a(self, estado):
@@ -2745,6 +3390,8 @@ class Juego:
             self.foco = 5                                   # ¡A LUCHAR!
         elif estado == "infinito":
             self.foco = 1                                   # ¡EMPEZAR!
+        elif estado == "sala":
+            self.foco = 5 if self.rol == "anfitrion" else 0
         elif estado == "historia":
             h = self.datos["historia"]["superados"]
             self.cap = min(h // 3, len(HISTORIA) - 1)
@@ -2845,6 +3492,7 @@ class Juego:
         self.item(x0, 216, x1, 272, "2   HISTORIA", lambda dd: self.ir_a("historia"), 18)
         self.item(x0, 282, x1, 338, "3   MODO INFINITO", lambda dd: self.ir_a("infinito"), 18)
         self.item(x0, 348, x1, 392, "Salir", lambda dd: self.cerrar(), 14)
+        self.item(804, 14, 944, 52, "Online (O)", lambda dd: self.abrir_online(), 13)
         h, r = d["historia"], d["rapida"]
         self.panel(24, 402, 936, 456)
         self.panel(110, 556, 850, 628)
@@ -3066,6 +3714,8 @@ class Juego:
             self.dibujar_efecto(ef)
         self.dibujar_hud()
         self.dibujar_fase()
+        if self.modo == "online":
+            self.dibujar_avisos_online()
 
     def sombra(self, l, tag):
         if l.invisible():
@@ -3325,6 +3975,11 @@ class Juego:
                                   fill="white", font=(FUENTE, 16, "bold"), tags="d")
                 else:
                     self.titulo(480, 230, f"RONDA {cb.ronda}", "#ffffff", 64, "d")
+                if self.modo == "online":
+                    r = self.reglas_actuales
+                    c.create_text(480, 290, text=f"{TEXTO_RONDAS[r['rondas'] - 1]}  ·  {r['tiempo']} s por ronda  ·  "
+                                                 f"{FONDOS[r['fondo']]['nombre']}", fill="white",
+                                  font=(FUENTE, 16, "bold"), tags="d")
                 if self.modo == "historia":
                     ep = EPISODIOS[self.gi]
                     c.create_text(480, 290, text=f"Capítulo {ep['cap'] + 1} · Episodio {ep['num']}: {ep['titulo']}",
