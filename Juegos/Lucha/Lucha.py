@@ -197,11 +197,12 @@ PIEL = ["#f2c9a0", "#d9a066", "#8d5a3b", "#f5d5b8"]
 # Los luchadores.
 #   stats    (velocidad, fuerza, defensa, salto), de 1 a 5
 #   estilo / rasgo   su estilo de combate y su poder propio (sale en la ficha)
-#   pelo     peinado: pinchos, corto, coleta, mono, calvo, gorro, melena, largo
+#   pelo     peinado: pinchos, corto, coleta, mono, calvo, gorro, melena, largo, rizos, cresta
+#   manga    (si la lleva) corta o larga
 #   cuerpo   esc (tamaño) y grosores de tronco, brazo, pierna y radio de la cabeza
 #   top      adorno del pecho: rayo, rayas, kimono, peto, dragon, liso
 #   pantalon largo o corto
-#   acc      accesorios: capa, bufanda, hombreras, vendas, brazaletes, botas, mascara, barba, gafas, cinta
+#   acc      accesorios: capa, bufanda, hombreras, vendas, brazaletes, botas, mascara, barba, gafas, cinta, guantes
 #   golpes   cambios en los golpes normales (ver ATAQUES)
 #   esp      sus dos especiales (ver ESPECIALES)
 #   reg, furia, ganancia, chip, doble   rasgos: energía que se regenera (x), daño extra con poca vida,
@@ -226,7 +227,7 @@ PERSONAJES = [
      "paleta": {"traje": "#e8782a", "acento": "#2a1408", "pelo": "#3a1c0a", "piel": PIEL[1]}},
     {"id": "coral", "nombre": "Coral", "stats": (4, 3, 3, 3), "estilo": "Bailarina",
      "rasgo": "Patadas largas y fuertes, pero puños flojos.",
-     "pelo": "coleta", "cuerpo": dict(esc=1.0, tronco=20, brazo=8, pierna=13, cabeza=13),
+     "manga": "corta", "pelo": "coleta", "cuerpo": dict(esc=1.0, tronco=20, brazo=8, pierna=13, cabeza=13),
      "top": "kimono", "pantalon": "corto", "acc": ["botas", "cinta"],
      "golpes": {"punio": dict(dano=5, alcance=56), "punio_ag": dict(dano=6),
                 "patada": dict(dano=15, alcance=98), "patada_ag": dict(dano=11, alcance=106),
@@ -235,7 +236,7 @@ PERSONAJES = [
      "paleta": {"traje": "#e0508c", "acento": "#ffffff", "pelo": "#5a2a1a", "piel": PIEL[2]}},
     {"id": "sombra", "nombre": "Sombra", "stats": (5, 4, 1, 3), "estilo": "Ninja",
      "rasgo": "Cazador: gana mucha más energía al pegar.",
-     "pelo": "mono", "cuerpo": dict(esc=0.97, tronco=19, brazo=8, pierna=12, cabeza=12),
+     "manga": "larga", "pelo": "mono", "cuerpo": dict(esc=0.97, tronco=19, brazo=8, pierna=12, cabeza=12),
      "top": "liso", "pantalon": "largo", "acc": ["mascara", "bufanda", "vendas"],
      "golpes": {"punio": dict(inicio=3, final=7, dano=8), "patada": dict(inicio=6, final=11, dano=12),
                 "punio_aire": dict(inicio=2)},
@@ -252,7 +253,7 @@ PERSONAJES = [
      "paleta": {"traje": "#2f6a4a", "acento": "#ffe27a", "pelo": "#101810", "piel": PIEL[2]}},
     {"id": "nube", "nombre": "Nube", "stats": (3, 2, 2, 5), "estilo": "Acróbata",
      "rasgo": "Doble salto y golpes en el aire más fuertes.",
-     "pelo": "gorro", "cuerpo": dict(esc=0.98, tronco=20, brazo=8, pierna=13, cabeza=13),
+     "manga": "corta", "pelo": "gorro", "cuerpo": dict(esc=0.98, tronco=20, brazo=8, pierna=13, cabeza=13),
      "top": "liso", "pantalon": "corto", "acc": ["gafas", "bufanda"],
      "golpes": {"punio": dict(dano=6), "patada": dict(dano=9),
                 "punio_aire": dict(dano=11), "patada_aire": dict(dano=15, activo=14, alcance=80)},
@@ -268,7 +269,7 @@ PERSONAJES = [
      "paleta": {"traje": "#8d5b3a", "acento": "#7bd389", "pelo": "#1a1a10", "piel": PIEL[1]}},
     {"id": "dragon", "nombre": "Dragón", "stats": (4, 4, 3, 3), "estilo": "Maestro",
      "rasgo": "Campeón: recupera energía más deprisa.",
-     "pelo": "largo", "cuerpo": dict(esc=1.06, tronco=25, brazo=10, pierna=15, cabeza=13),
+     "manga": "corta", "pelo": "largo", "cuerpo": dict(esc=1.06, tronco=25, brazo=10, pierna=15, cabeza=13),
      "top": "dragon", "pantalon": "largo", "acc": ["capa", "brazaletes", "cinta"],
      "golpes": {"punio": dict(dano=8), "patada": dict(dano=12, alcance=88),
                 "punio_ag": dict(dano=7), "patada_ag": dict(dano=10)},
@@ -293,7 +294,7 @@ PERSONAJES = [
      "paleta": {"traje": "#3a2a2a", "acento": "#ff7a1a", "pelo": "#ff5a1a", "piel": PIEL[1]}},
     {"id": "escarcha", "nombre": "Escarcha", "stats": (4, 3, 3, 4), "estilo": "Gélida",
      "rasgo": "Hielo: sus golpes dejan al rival aturdido más tiempo.",
-     "pelo": "largo", "cuerpo": dict(esc=0.98, tronco=20, brazo=8, pierna=13, cabeza=13),
+     "manga": "larga", "pelo": "largo", "cuerpo": dict(esc=0.98, tronco=20, brazo=8, pierna=13, cabeza=13),
      "top": "kimono", "pantalon": "largo", "acc": ["bufanda", "botas"],
      "golpes": {"punio": dict(aturdir=24, dano=9), "patada": dict(aturdir=28, dano=13),
                 "punio_ag": dict(aturdir=22), "patada_aire": dict(aturdir=26, dano=11)},
@@ -301,7 +302,7 @@ PERSONAJES = [
      "paleta": {"traje": "#b8e6ff", "acento": "#2b6fb5", "pelo": "#e8f6ff", "piel": PIEL[3]}},
     {"id": "eclipse", "nombre": "Eclipse", "stats": (4, 4, 3, 4), "estilo": "Soberana",
      "rasgo": "Doble salto y la energía le sube muy deprisa.",
-     "pelo": "rizos", "cuerpo": dict(esc=1.05, tronco=25, brazo=10, pierna=15, cabeza=13),
+     "manga": "larga", "pelo": "rizos", "cuerpo": dict(esc=1.05, tronco=25, brazo=10, pierna=15, cabeza=13),
      "top": "dragon", "pantalon": "largo", "acc": ["capa", "hombreras", "brazaletes"],
      "golpes": {"punio": dict(dano=9), "patada": dict(dano=13, alcance=88), "patada_aire": dict(dano=12)},
      "esp": ["haz", "nova"], "doble": True, "reg": 1.4,
@@ -311,21 +312,28 @@ IDX = {p["id"]: i for i, p in enumerate(PERSONAJES)}
 # Episodios de la historia que hay que superar para poder elegir a cada luchador (los demás ya vienen abiertos)
 DESBLOQUEO = {"dragon": 9, "lince": 10, "volcan": 11, "escarcha": 12, "eclipse": 15}
 
-FONDOS = [   # escenarios
+FONDOS = [   # escenarios: colores, su decorado propio, si es de noche y dónde está el sol o la luna
     {"nombre": "Puerto al atardecer", "cielo_a": "#ff7a4d", "cielo_b": "#ffd08a", "astro": "#fff3c4",
-     "edificio": "#7a4a5a", "ventana": "#ffe08a", "suelo": "#6b5a52", "linea": "#8d7a70"},
+     "edificio": "#7a4a5a", "ventana": "#ffe08a", "suelo": "#7a5a44", "linea": "#5a4232",
+     "deco": "puerto", "noche": False, "astro_xy": (720, 392)},
     {"nombre": "Callejón de noche", "cielo_a": "#0b1030", "cielo_b": "#2a2f6b", "astro": "#e8ecff",
-     "edificio": "#151a3a", "ventana": "#ffd36a", "suelo": "#2a2c3a", "linea": "#3c3f52"},
+     "edificio": "#151a3a", "ventana": "#ffd36a", "suelo": "#2a2c3a", "linea": "#3c3f52",
+     "deco": "callejon", "noche": True, "astro_xy": (600, 90)},
     {"nombre": "Azotea rosa", "cielo_a": "#ff8fb3", "cielo_b": "#ffd6e6", "astro": "#ffffff",
-     "edificio": "#b45a86", "ventana": "#fff0a0", "suelo": "#8a5a78", "linea": "#a8738f"},
+     "edificio": "#b45a86", "ventana": "#fff0a0", "suelo": "#8a5a78", "linea": "#a8738f",
+     "deco": "azotea", "noche": False, "astro_xy": (780, 100)},
     {"nombre": "Mercado verde", "cielo_a": "#4fb286", "cielo_b": "#cdeed6", "astro": "#fffbd0",
-     "edificio": "#2f7a5a", "ventana": "#fff2a8", "suelo": "#5a6b52", "linea": "#76896b"},
+     "edificio": "#2f7a5a", "ventana": "#fff2a8", "suelo": "#5a6b52", "linea": "#76896b",
+     "deco": "mercado", "noche": False, "astro_xy": (820, 70)},
     {"nombre": "Templo rojo", "cielo_a": "#3a0d12", "cielo_b": "#9c2a2a", "astro": "#ffb347",
-     "edificio": "#2a0a0e", "ventana": "#ff9a3c", "suelo": "#3a2224", "linea": "#5a3436"},
+     "edificio": "#2a0a0e", "ventana": "#ff9a3c", "suelo": "#3a2224", "linea": "#5a3436",
+     "deco": "templo", "noche": True, "astro_xy": (650, 240)},
     {"nombre": "Estadio nacional", "cielo_a": "#1e5fae", "cielo_b": "#9fd0ff", "astro": "#ffffff",
-     "edificio": "#2d4a78", "ventana": "#fff3b0", "suelo": "#4a5568", "linea": "#718096"},
+     "edificio": "#2d4a78", "ventana": "#fff3b0", "suelo": "#4a5568", "linea": "#718096",
+     "deco": "estadio", "noche": False, "astro_xy": (690, 100)},
     {"nombre": "Arena mundial", "cielo_a": "#1a0b3a", "cielo_b": "#6a3fb0", "astro": "#ffd166",
-     "edificio": "#2a1650", "ventana": "#ffe08a", "suelo": "#2f2547", "linea": "#5b4a85"},
+     "edificio": "#2a1650", "ventana": "#ffe08a", "suelo": "#2f2547", "linea": "#5b4a85",
+     "deco": "arena", "noche": True, "astro_xy": None},
 ]
 AL_AZAR = len(FONDOS)           # "escenario al azar" en la Partida rápida
 
@@ -488,6 +496,26 @@ def mezclar(c1, c2, t):
     a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
     return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def oscuro(c, t):
+    """El color c, un poco más oscuro (t de 0 a 1)."""
+    return mezclar(c, "#000000", t) if t else c
+
+
+def claro(c, t):
+    """El color c, un poco más claro (t de 0 a 1)."""
+    return mezclar(c, "#ffffff", t)
+
+
+def estrella(x, y, r1, r2, puntas, giro=0.0):
+    """Los puntos de una estrella con centro (x, y): radio de las puntas r1 y de los huecos r2."""
+    pts = []
+    for i in range(puntas * 2):
+        a = giro + i * math.pi / puntas
+        r = r1 if i % 2 == 0 else r2
+        pts += [x + math.cos(a) * r, y + math.sin(a) * r]
+    return pts
 
 
 def solapan(a, b):
@@ -1034,22 +1062,32 @@ class Luchador:
                 self.aterrizar()
         self.x = limitar(self.x, MARGEN, ANCHO - MARGEN)
 
+    def polvo(self, grande=False):
+        ev = self.evento("polvo", dur=18 if grande else 14, y=SUELO - 4)
+        ev["grande"] = grande
+        self.eventos.append(ev)
+
     def aterrizar(self):
         self.saltos_aire = 0
         if self.estado == "salto":
             self.estado, self.vx = "quieto", 0.0
+            self.polvo()
         elif self.estado == "ataque":
             a = self.at()
             if a["tipo"] == "picado":       # el picado acaba con una pausa al caer
                 self.f = max(self.f, a["inicio"] + a["activo"])
                 self.vx = 0.0
+                self.polvo()
             elif a["post"] == "aire" or a["tipo"] == "ascenso":
                 self.terminar_ataque()
                 self.vx = 0.0
         elif self.estado == "caido" and not self.tumbado:
             self.tumbado, self.aturdido, self.vx = True, 45, 0.0
             self.empuje *= 0.4
+            self.polvo(True)
         elif self.estado == "ko":
+            if self.vx or self.empuje:
+                self.polvo(True)
             self.vx = 0.0
             self.empuje *= 0.4
 
@@ -1399,6 +1437,944 @@ class Combate:
         self.nueva_ronda()
 
 
+# ============================================================== DIBUJO (ayudantes de la clase Juego)
+class PintorLuchador:
+    """Dibuja un luchador con formas: cuerpo con luces y sombras, ropa, cara con gestos y accesorios."""
+
+    # ancho del tronco (de la cadera al hombro): cadera, cintura, pecho y hombros
+    PERFIL = ((-0.06, 0.46), (0.3, 0.4), (0.72, 0.56), (1.04, 0.48))
+
+    def __init__(self, canvas, l, tag):
+        self.c, self.l, self.tag = canvas, l, tag
+        self.p = pose(l)
+        self.pj = l.pj
+        self.cu, self.acc = l.pj["cuerpo"], l.pj["acc"]
+        self.esc, self.sx, self.k = self.cu["esc"], self.p["sx"], l.cara
+        pal = l.paleta
+        self.traje, self.piel, self.pelo, self.acento = pal["traje"], pal["piel"], pal["pelo"], pal["acento"]
+        if l.destello > 0 and l.destello % 6 < 3:                   # parpadeo blanco al recibir un golpe
+            self.traje = self.piel = "#ffffff"
+        self.vuelo = math.sin(l.t * 0.2) * 3
+        self.viento = -limitar(l.vx * l.cara, -6.0, 6.0) * 2.2      # capa, pelo y bufanda se echan atrás al correr
+        self.cad, self.hom = self.p["cadera"], self.p["hombro"]
+
+    # ---------------------------------------------------------- de las coordenadas del luchador a la pantalla
+    def T(self, q):
+        return self.l.x + self.k * q[0] * self.esc * self.sx, self.l.y + self.p["dy"] + q[1] * self.esc
+
+    def plano(self, pts):
+        return [v for q in pts for v in self.T(q)]
+
+    def eje(self, t, d):
+        """Punto del tronco: t va de la cadera (0) al hombro (1); d > 0 hacia el pecho, d < 0 hacia la espalda."""
+        (ax, ay), (bx, by) = self.cad, self.hom
+        largo = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = -(by - ay) / largo, (bx - ax) / largo
+        return ax + (bx - ax) * t + nx * d, ay + (by - ay) * t + ny * d
+
+    def dibujar(self):
+        if self.l.invisible():
+            return
+        self.aura()
+        self.capa()
+        self.pierna(self.p["pie_t"], 0.28)                         # lo de detrás, más oscuro
+        self.brazo(self.p["mano_t"], 0.28)
+        self.tronco()
+        self.ropa()
+        self.cinturon()
+        arriba = self.p["mano_f"][1] < self.p["cabeza"][1] - 10     # puño en alto: el brazo va detrás de la cara
+        if arriba:
+            self.brazo(self.p["mano_f"], 0.0)
+        self.cabeza()
+        self.pierna(self.p["pie_f"], 0.0)
+        if not arriba:
+            self.brazo(self.p["mano_f"], 0.0)
+        self.mareo()
+
+    # ---------------------------------------------------------- piezas sueltas
+    def miembro(self, pts, ancho, color, brillo=True):
+        """Un brazo, una pierna o el cuello: contorno, color y una raya de luz que lo hace redondo."""
+        c, t = self.c, self.tag
+        pl = self.plano(pts)
+        a = ancho * self.esc
+        c.create_line(*pl, width=a + 4, fill=CONTORNO, capstyle="round", joinstyle="round", tags=t)
+        c.create_line(*pl, width=a, fill=color, capstyle="round", joinstyle="round", tags=t)
+        if brillo and a >= 7:
+            d = a * 0.2
+            luz = [v + (self.k * d if i % 2 == 0 else -d) for i, v in enumerate(pl)]
+            c.create_line(*luz, width=max(2.0, a * 0.28), fill=claro(color, 0.32), capstyle="round",
+                          joinstyle="round", tags=t)
+
+    def aura(self):
+        l = self.l
+        if l.contra_activa():
+            color, raya = ORO, (6, 4)
+        elif l.armadura_activa():
+            color, raya = "#ff9a3c", (4, 3)
+        elif l.furia and l.vida <= VIDA * 0.3 and l.estado != "ko":
+            color, raya = "#ff4d4d", (2, 5)
+        else:
+            return
+        for extra, ancho in ((0, 3), (9, 1)):
+            self.c.create_oval(l.x - 40 - extra, l.y - 150 - extra, l.x + 40 + extra, l.y + 4, outline=color,
+                               width=ancho, dash=raya, tags=self.tag)
+
+    def capa(self):
+        if "capa" not in self.acc:
+            return
+        hom, cad, v, vu = self.hom, self.cad, self.viento, self.vuelo
+        pts = [(hom[0] - 2, hom[1]), (hom[0] - 8, hom[1] + 6), (-28 + v + vu, cad[1] + 12),
+               (-22 + v * 0.8, cad[1] + 40 + vu), (cad[0] + 2, cad[1] + 24)]
+        self.c.create_polygon(self.plano(pts), fill=oscuro(self.acento, 0.35), outline=CONTORNO, width=2,
+                              smooth=True, tags=self.tag)
+        pliegue = [(hom[0] - 5, hom[1] + 8), (-19 + v + vu, cad[1] + 12), (-15 + v * 0.8, cad[1] + 32 + vu)]
+        self.c.create_line(self.plano(pliegue), fill=claro(oscuro(self.acento, 0.35), 0.2), width=3, smooth=True,
+                           tags=self.tag)
+
+    def pierna(self, pie, o):
+        """o = cuánto se oscurece (la pierna de detrás va más oscura)."""
+        cu, cad = self.cu, self.cad
+        rodilla, fin = ik(cad, pie, 34, 34, -1)
+        tela, carne = oscuro(self.traje, o), oscuro(self.piel, o)
+        if self.pj["pantalon"] == "corto":                         # pantalón corto: la pierna se ve
+            self.miembro([cad, rodilla, fin], cu["pierna"] - 2, carne)
+            self.miembro([cad, entre(cad, rodilla, 0.85)], cu["pierna"] + 1, tela)
+        else:
+            self.miembro([cad, rodilla, fin], cu["pierna"], tela)
+        if "botas" in self.acc:
+            self.miembro([entre(rodilla, fin, 0.45), fin], cu["pierna"] - 1, oscuro(self.acento, o))
+        self.zapato(fin, o)
+
+    def zapato(self, pie, o):
+        fx, fy = pie
+        color = oscuro(self.acento if "botas" in self.acc else "#2a2a34", o)
+        pts = [(fx - 7, fy - 9), (fx + 6, fy - 9), (fx + 15, fy - 3), (fx + 16, fy + 3), (fx - 8, fy + 3)]
+        self.c.create_polygon(self.plano(pts), fill=color, outline=CONTORNO, width=2, tags=self.tag)
+        self.c.create_line(self.plano([(fx - 6, fy + 2), (fx + 15, fy + 2)]), width=3 * self.esc,
+                           fill=oscuro("#e4ded2", o), tags=self.tag)            # la suela
+
+    def brazo(self, mano, o):
+        cu, acc, hom = self.cu, self.acc, self.hom
+        codo, fin = ik(hom, mano, 25, 25, 1)
+        self.miembro([hom, codo, fin], cu["brazo"], oscuro(self.piel, o))
+        tela = oscuro(self.traje, o)
+        manga = self.pj.get("manga")
+        if manga == "larga":
+            self.miembro([hom, codo, entre(codo, fin, 0.8)], cu["brazo"] + 2, tela)
+        elif manga == "corta":
+            self.miembro([hom, entre(hom, codo, 0.7)], cu["brazo"] + 4, tela)
+        if "vendas" in acc:
+            self.miembro([entre(codo, fin, 0.3), fin], cu["brazo"] + 2, oscuro("#efe8d4", o), False)
+        elif "brazaletes" in acc:
+            self.miembro([entre(codo, fin, 0.45), entre(codo, fin, 0.75)], cu["brazo"] + 3, oscuro(ORO, o))
+        self.puno(fin, o)
+
+    def puno(self, mano, o):
+        mx, my = self.T(mano)
+        guantes = "guantes" in self.acc
+        r = (8 + (1 if self.cu["brazo"] >= 11 else 0) + (5 if guantes else 0)) * self.esc
+        color = self.acento if guantes else ("#efe8d4" if "vendas" in self.acc else self.piel)
+        color = oscuro(color, o)
+        self.c.create_oval(mx - r, my - r, mx + r, my + r, fill=color, outline=CONTORNO, width=2, tags=self.tag)
+        bx, by, b = mx + self.k * r * 0.25, my - r * 0.38, r * 0.32                  # brillo
+        self.c.create_oval(bx - b, by - b, bx + b, by + b, fill=claro(color, 0.45), outline="", tags=self.tag)
+
+    def tronco(self):
+        c, tag, w = self.c, self.tag, self.cu["tronco"]
+        delante = [self.eje(t, w * a) for t, a in self.PERFIL]
+        detras = [self.eje(t, -w * a) for t, a in self.PERFIL]
+        c.create_polygon(self.plano(delante + detras[::-1]), fill=self.traje, outline=CONTORNO, width=2,
+                         smooth=True, tags=tag)
+        sombra = [self.eje(t, -w * a * 0.9) for t, a in self.PERFIL]
+        sombra += [self.eje(t, -w * a * 0.2) for t, a in self.PERFIL[::-1]]
+        c.create_polygon(self.plano(sombra), fill=oscuro(self.traje, 0.22), outline="", smooth=True, tags=tag)
+        luz = [self.eje(t, w * a * 0.55) for t, a in self.PERFIL[1:]]
+        c.create_line(self.plano(luz), width=max(2.0, w * 0.13 * self.esc), fill=claro(self.traje, 0.3),
+                      capstyle="round", smooth=True, tags=tag)
+
+    def ropa(self):
+        """Lo que lleva en el pecho (rayas, rayo, kimono, peto, emblema) y las hombreras."""
+        top, w, c, tag, ac = self.pj["top"], self.cu["tronco"], self.c, self.tag, self.acento
+        if top == "rayas":
+            for t in (0.3, 0.52, 0.74):
+                c.create_line(self.plano([self.eje(t, -w * 0.42), self.eje(t + 0.07, w * 0.46)]),
+                              width=3 * self.esc, fill=ac, tags=tag)
+        elif top == "rayo":
+            mx, my = self.eje(0.52, w * 0.1)
+            zig = [(2, -14), (-5, 1), (0, 1), (-4, 14), (6, -3), (1, -3)]
+            c.create_polygon(self.plano([(mx + a, my + b) for a, b in zig]), fill=ac, outline=CONTORNO, width=1,
+                             tags=tag)
+        elif top == "kimono":
+            cad = self.cad
+            falda = [(cad[0] - 13, cad[1] - 2), (cad[0] + 13, cad[1] - 2), (cad[0] + 18, cad[1] + 26),
+                     (cad[0] - 18, cad[1] + 26)]
+            c.create_polygon(self.plano(falda), fill=oscuro(self.traje, 0.2), outline=CONTORNO, tags=tag)
+            cuello = [self.eje(1.0, -w * 0.25), self.eje(0.5, w * 0.15), self.eje(1.0, w * 0.35)]
+            c.create_line(self.plano(cuello), width=3 * self.esc, fill=ac, tags=tag)
+        elif top == "peto":
+            pts = [self.eje(0.08, w * 0.34), self.eje(0.08, -w * 0.3), self.eje(0.82, -w * 0.3), self.eje(0.82, w * 0.38)]
+            c.create_polygon(self.plano(pts), fill=claro(self.traje, 0.3), outline=CONTORNO, width=1, tags=tag)
+            c.create_line(self.plano([self.eje(0.82, w * 0.3), self.eje(1.03, w * 0.18)]), width=3,
+                          fill=claro(self.traje, 0.3), tags=tag)
+            for t in (0.3, 0.6):
+                bx, by = self.T(self.eje(t, w * 0.05))
+                c.create_oval(bx - 2.5, by - 2.5, bx + 2.5, by + 2.5, fill=ac, outline="", tags=tag)
+        elif top == "dragon":
+            mx, my = self.T(self.eje(0.6, w * 0.12))
+            r = 8 * self.esc
+            c.create_oval(mx - r, my - r, mx + r, my + r, fill=ac, outline=CONTORNO, tags=tag)
+            c.create_oval(mx - r * 0.4, my - r * 0.4, mx + r * 0.4, my + r * 0.4, fill=self.traje, outline="", tags=tag)
+        if "hombreras" in self.acc:
+            hx, hy = self.T(self.hom)
+            r = 12 * self.esc
+            c.create_oval(hx - r, hy - r * 0.75, hx + r, hy + r * 0.75, fill=ac, outline=CONTORNO, width=2, tags=tag)
+            c.create_arc(hx - r + 3, hy - r * 0.75 + 2, hx + r - 3, hy + r * 0.5, start=30, extent=120, style="arc",
+                         outline=claro(ac, 0.45), width=2, tags=tag)
+
+    def cinturon(self):
+        w, c, tag = self.cu["tronco"], self.c, self.tag
+        c.create_line(self.plano([self.eje(0.06, w * 0.47), self.eje(0.06, -w * 0.47)]), width=6 * self.esc,
+                      fill=self.acento, tags=tag)
+        nx, ny = self.eje(0.06, -w * 0.42)
+        for dx, dy in ((-7, 16), (-13, 12)):                       # las puntas del nudo, a la espalda
+            punta = (nx + dx + self.viento * 0.3, ny + dy + self.vuelo)
+            c.create_line(self.plano([(nx, ny), punta]), width=4 * self.esc, fill=self.acento, capstyle="round",
+                          tags=tag)
+
+    # ---------------------------------------------------------- la cabeza
+    def cabeza(self):
+        c, tag, k = self.c, self.tag, self.k
+        cab = self.p["cabeza"]
+        self.miembro([self.hom, entre(self.hom, cab, 0.75)], self.cu["brazo"] + 3, oscuro(self.piel, 0.15), False)
+        cx, cy = self.T(cab)
+        r = self.cu["cabeza"] * self.esc
+        if "bufanda" in self.acc:
+            self.bufanda()
+        self.pelo_detras(cx, cy, r)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=self.piel, outline=CONTORNO, width=2, tags=tag)
+        c.create_arc(cx - r + 1, cy - r + 1, cx + r - 1, cy + r - 1, start=100 if k > 0 else -80, extent=160,
+                     style="chord", fill=oscuro(self.piel, 0.16), outline="", tags=tag)     # la nuca en sombra
+        ex = cx - k * r * 0.15                                                               # la oreja
+        c.create_oval(ex - r * 0.22, cy - r * 0.1, ex + r * 0.22, cy + r * 0.45, fill=self.piel, outline=CONTORNO,
+                      width=1, tags=tag)
+        if "mascara" not in self.acc:                                                        # la nariz
+            c.create_polygon(cx + k * r * 0.88, cy - r * 0.1, cx + k * (r + 3), cy + r * 0.28, cx + k * r * 0.86,
+                             cy + r * 0.36, fill=self.piel, outline=CONTORNO, width=1, tags=tag)
+        if "barba" in self.acc:
+            c.create_oval(cx - r * 0.7 + k * 2, cy + 2, cx + r * 0.7 + k * 2, cy + r + 6, fill=self.pelo,
+                          outline=CONTORNO, width=1, tags=tag)
+        self.pelo_encima(cx, cy, r)
+        self.adornos(cx, cy, r)
+        self.gesto(cx, cy, r)
+
+    def bufanda(self):
+        hom, v, vu = self.hom, self.viento, self.vuelo
+        cola = [(hom[0], hom[1] - 4), (hom[0] - 16 + v * 0.5, hom[1] + 2 + vu), (hom[0] - 34 + v, hom[1] + 8 + vu * 1.6)]
+        self.c.create_line(self.plano(cola), width=8 * self.esc, fill=oscuro(self.acento, 0.15), capstyle="round",
+                           joinstyle="round", smooth=True, tags=self.tag)
+        hx, hy = self.T(hom)
+        self.c.create_oval(hx - 9, hy - 11, hx + 9, hy + 3, fill=self.acento, outline=CONTORNO, tags=self.tag)
+
+    def pelo_detras(self, cx, cy, r):
+        c, tag, k, v, vu, pelo = self.c, self.tag, self.k, self.viento, self.vuelo, self.pelo
+        s = r / 13
+        estilo = self.pj["pelo"]
+        if estilo == "coleta":
+            c.create_line(cx - k * 10 * s, cy - 6 * s, cx - k * 22 * s, cy + 4 * s, cx - k * (26 * s - v * 0.4),
+                          cy + 16 * s + vu, width=7 * s, fill=pelo, capstyle="round", joinstyle="round", smooth=True,
+                          tags=tag)
+        elif estilo == "largo":
+            c.create_polygon(cx - k * 8 * s, cy - 10 * s, cx - k * (24 * s - v * 0.5), cy + 4 * s,
+                             cx - k * (30 * s - v * 0.8), cy + 32 * s + vu, cx - k * (14 * s - v * 0.3), cy + 24 * s,
+                             cx - k * 6 * s, cy + 8 * s, fill=pelo, outline=CONTORNO, smooth=True, tags=tag)
+        elif estilo == "melena":
+            for i in range(3):
+                c.create_polygon(cx - k * (4 + i * 5) * s, cy + (-12 + i * 5) * s,
+                                 cx - k * ((24 + i * 3) * s - v * 0.4), cy + (-6 + i * 9) * s + vu,
+                                 cx - k * (6 + i * 5) * s, cy + (2 + i * 5) * s, fill=pelo, outline=CONTORNO,
+                                 tags=tag)
+        elif estilo == "rizos":
+            c.create_oval(cx - r - 6, cy - r - 8, cx + r + 6, cy + r - 2, fill=pelo, outline=CONTORNO, width=2,
+                          tags=tag)
+
+    def pelo_encima(self, cx, cy, r):
+        c, tag, k, pelo = self.c, self.tag, self.k, self.pelo
+        estilo = self.pj["pelo"]
+        if estilo == "gorro":
+            c.create_arc(cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, start=0, extent=180, fill=self.acento,
+                         outline=CONTORNO, style="chord", tags=tag)
+            c.create_oval(cx - 5, cy - r - 8, cx + 5, cy - r + 2, fill=pelo, outline=CONTORNO, tags=tag)
+            return
+        if estilo == "calvo":                                       # brillo en la cabeza
+            c.create_oval(cx + k * r * 0.1 - 4, cy - r * 0.8, cx + k * r * 0.1 + 4, cy - r * 0.45,
+                          fill=claro(self.piel, 0.5), outline="", tags=tag)
+            return
+        c.create_arc(cx - r, cy - r, cx + r, cy + r, start=0, extent=180, fill=pelo, outline="", style="chord",
+                     tags=tag)
+        if estilo == "cresta":                                      # una cresta de llamas
+            for i, dx in enumerate((-9, -3, 3, 9)):
+                c.create_polygon(cx + dx - 4, cy - 9, cx + dx + k * 2, cy - 22 - (i % 2) * 10, cx + dx + 4, cy - 9,
+                                 fill=pelo, outline=CONTORNO, tags=tag)
+        elif estilo == "pinchos":
+            for dx in (-8, 0, 8):
+                c.create_polygon(cx + dx - 5, cy - 9, cx + dx + k * 2, cy - 26, cx + dx + 5, cy - 9,
+                                 fill=pelo, outline=CONTORNO, tags=tag)
+        elif estilo == "mono":
+            c.create_oval(cx - 6, cy - r - 10, cx + 6, cy - r + 2, fill=pelo, outline=CONTORNO, tags=tag)
+        elif estilo == "rizos":
+            for dx in (-0.7, -0.25, 0.25, 0.7):
+                x = cx + dx * r
+                c.create_oval(x - 5, cy - r - 6, x + 5, cy - r + 4, fill=pelo, outline=CONTORNO, tags=tag)
+        c.create_arc(cx - r + 3, cy - r + 3, cx + r - 3, cy + r - 3, start=55 if k > 0 else 65, extent=60,
+                     style="arc", outline=claro(pelo, 0.35), width=2, tags=tag)          # brillo del pelo
+
+    def adornos(self, cx, cy, r):
+        c, tag, k = self.c, self.tag, self.k
+        if "mascara" in self.acc:                                   # tapa la mitad de abajo
+            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=180, extent=180, fill="#1d1d2e",
+                         outline="", style="chord", tags=tag)
+        if "cinta" in self.acc:                                     # la cinta de la cabeza y sus colas
+            for dy in (0, 5):
+                c.create_line(cx - k * 11, cy - 5, cx - k * 26, cy - 3 + dy + self.vuelo, width=3,
+                              fill=self.acento, tags=tag)
+            c.create_line(cx - r + 1, cy - 5, cx + r - 1, cy - 5, width=4, fill=self.acento, tags=tag)
+        if "gafas" in self.acc:
+            c.create_line(cx - r, cy - 7, cx + r, cy - 7, width=2, fill=CONTORNO, tags=tag)
+            for dx in (-6, 6):
+                c.create_oval(cx + dx - 5, cy - 12, cx + dx + 5, cy - 3, fill="#9be7ff", outline=CONTORNO,
+                              width=2, tags=tag)
+
+    def gesto(self, cx, cy, r):
+        """Ojos, cejas y boca según lo que le pasa (pega, le pegan, gana, cae...)."""
+        c, tag, k, e = self.c, self.tag, self.k, self.l.estado
+        ox, oy = cx + k * r * 0.42, cy - r * 0.05
+        d = r * 0.24
+        if e in ("caido", "ko"):                                    # ojos de "X"
+            c.create_line(ox - d, oy - d, ox + d, oy + d, width=2, fill=CONTORNO, tags=tag)
+            c.create_line(ox - d, oy + d, ox + d, oy - d, width=2, fill=CONTORNO, tags=tag)
+        elif e == "golpeado" and not self.l.en_bloqueo:             # ojo apretado: ">"
+            c.create_line(ox + k * d, oy - d, ox - k * d, oy, ox + k * d, oy + d, width=2, fill=CONTORNO, tags=tag)
+        else:
+            c.create_oval(ox - d, oy - d * 0.85, ox + d, oy + d * 0.85, fill="#ffffff", outline=CONTORNO, width=1,
+                          tags=tag)
+            px = ox + k * d * 0.4
+            c.create_oval(px - d * 0.5, oy - d * 0.5, px + d * 0.5, oy + d * 0.5, fill="#16161e", outline="", tags=tag)
+        if "gafas" not in self.acc:
+            self.ceja(ox, oy, r, e)
+        if "mascara" not in self.acc:
+            self.boca(cx, cy, r, e)
+
+    def ceja(self, ox, oy, r, e):
+        k = self.k
+        base = oscuro(self.piel, 0.55) if self.pj["pelo"] in ("calvo", "gorro") else self.pelo
+        color = mezclar(base, CONTORNO, 0.35)
+        y = oy - r * 0.42
+        d = r * 0.34
+        punta = y - r * 0.08 if e == "victoria" else y + r * 0.1    # contento: hacia arriba; peleando: hacia abajo
+        self.c.create_line(ox - k * d, y, ox + k * d, punta, width=max(2.0, r * 0.17), fill=color, capstyle="round",
+                           tags=self.tag)
+
+    def boca(self, cx, cy, r, e):
+        c, tag, k = self.c, self.tag, self.k
+        mx, my = cx + k * r * 0.52, cy + r * 0.52
+        roja = "#5a1a1a"
+        if e == "ataque" or (e in ("golpeado", "caido", "ko") and not self.l.en_bloqueo):
+            c.create_oval(mx - r * 0.18, my - r * 0.14, mx + r * 0.18, my + r * 0.2, fill=roja, outline="", tags=tag)
+        elif e == "victoria":
+            c.create_line(mx - k * r * 0.32, my - r * 0.08, mx, my + r * 0.14, mx + k * r * 0.2, my - r * 0.1,
+                          width=2, fill=roja, smooth=True, tags=tag)
+        elif "barba" not in self.acc:
+            c.create_line(mx - k * r * 0.26, my, mx + k * r * 0.14, my, width=2, fill=oscuro(self.piel, 0.5), tags=tag)
+
+    def mareo(self):
+        """Estrellitas dando vueltas sobre la cabeza cuando está aturdido o en el suelo."""
+        l = self.l
+        aturdido = l.estado == "golpeado" and not l.en_bloqueo and l.aturdido > 14
+        if not (aturdido or (l.estado == "caido" and l.tumbado)):
+            return
+        cx, cy = self.T(self.p["cabeza"])
+        for i in range(3):
+            a = l.t * 0.18 + i * 2.09
+            x, y = cx + math.cos(a) * 20, cy - 22 + math.sin(a) * 6
+            self.c.create_polygon(estrella(x, y, 6, 2.5, 4, a), fill=ORO, outline=CONTORNO, tags=self.tag)
+
+
+class PintorFondo:
+    """Dibuja un escenario entero con formas. Se hace una sola vez por pantalla (etiqueta 'fondo')."""
+
+    def __init__(self, canvas, idx):
+        self.c = canvas
+        self.f = FONDOS[idx]
+        self.rnd = random.Random(idx * 7 + 3)           # siempre sale igual el mismo escenario
+        self.base = SUELO - 40                           # donde acaba el fondo y empieza el suelo
+
+    def dibujar(self):
+        f = self.f
+        self.cielo()
+        if f["noche"]:
+            self.estrellas()
+        else:
+            self.nubes()
+        if f["astro_xy"]:
+            self.astro()
+        getattr(self, "fondo_" + f["deco"])()
+        self.suelo()
+        getattr(self, "suelo_" + f["deco"])()
+
+    # ---------------------------------------------------------- formas básicas
+    def r(self, x0, y0, x1, y1, color, **kw):
+        kw.setdefault("outline", "")
+        self.c.create_rectangle(x0, y0, x1, y1, fill=color, tags="fondo", **kw)
+
+    def o(self, x, y, rx, ry, color, **kw):
+        """Óvalo con centro (x, y) y radios rx, ry."""
+        kw.setdefault("outline", "")
+        self.c.create_oval(x - rx, y - ry, x + rx, y + ry, fill=color, tags="fondo", **kw)
+
+    def pol(self, pts, color, **kw):
+        kw.setdefault("outline", "")
+        self.c.create_polygon(pts, fill=color, tags="fondo", **kw)
+
+    def lin(self, pts, color, ancho=1, **kw):
+        self.c.create_line(pts, fill=color, width=ancho, tags="fondo", **kw)
+
+    def txt(self, x, y, texto, color, tam):
+        self.c.create_text(x, y, text=texto, fill=color, font=(FUENTE, tam, "bold"), tags="fondo")
+
+    def color_cielo(self, y):
+        return mezclar(self.f["cielo_a"], self.f["cielo_b"], limitar(y / self.base, 0.0, 1.0))
+
+    def punto_curva(self, p0, p1, caida, t):
+        """Un cable colgado entre p0 y p1 que baja 'caida' píxeles por el medio."""
+        cx, cy = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2 + caida * 2
+        u = 1 - t
+        return (u * u * p0[0] + 2 * u * t * cx + t * t * p1[0], u * u * p0[1] + 2 * u * t * cy + t * t * p1[1])
+
+    def curva(self, p0, p1, caida, n=16):
+        return [v for i in range(n + 1) for v in self.punto_curva(p0, p1, caida, i / n)]
+
+    # ---------------------------------------------------------- el cielo
+    def cielo(self):
+        n = 32
+        for i in range(n):
+            self.r(0, self.base * i / n, ANCHO, self.base * (i + 1) / n + 1, self.color_cielo(self.base * i / (n - 1)))
+
+    def estrellas(self):
+        for _ in range(80):
+            x, y = self.rnd.uniform(0, ANCHO), self.rnd.uniform(0, self.base * 0.6)
+            t = self.rnd.choice((1, 1, 2))
+            self.r(x, y, x + t, y + t, self.rnd.choice(("#ffffff", "#ffe9a8", "#bcd4ff")))
+
+    def nubes(self):
+        for _ in range(5):
+            x, y, s = self.rnd.uniform(40, ANCHO - 40), self.rnd.uniform(40, 200), self.rnd.uniform(0.7, 1.3)
+            blanca = mezclar("#ffffff", self.color_cielo(y), 0.25)
+            self.o(x, y + 12 * s, 62 * s, 12 * s, mezclar(blanca, self.f["cielo_a"], 0.3))     # la panza en sombra
+            for dx, dy, rr in ((-34, 2, 22), (0, -10, 30), (32, 0, 22), (-10, 4, 26)):
+                self.o(x + dx * s, y + dy * s, rr * s, rr * s, blanca)
+
+    def astro(self):
+        """El sol (de día) o la luna con cráteres (de noche), con su resplandor."""
+        f = self.f
+        x, y = f["astro_xy"]
+        for radio, t in ((92, 0.82), (72, 0.64), (56, 0.4)):
+            self.o(x, y, radio, radio, mezclar(f["astro"], self.color_cielo(y), t))
+        self.o(x, y, 40, 40, f["astro"])
+        if f["noche"]:
+            for dx, dy, rr in ((-12, -8, 8), (14, 6, 6), (-4, 17, 5)):
+                self.o(x + dx, y + dy, rr, rr, oscuro(f["astro"], 0.1))
+
+    def ciudad(self, y_base, alto_min, alto_max, color, ventanas, anchos=(60, 130)):
+        """Una fila de edificios (con ventanas encendidas si ventanas > 0)."""
+        x = -10
+        while x < ANCHO:
+            w, h = self.rnd.randint(*anchos), self.rnd.randint(alto_min, alto_max)
+            self.r(x, y_base - h, x + w, y_base, color)
+            if self.rnd.random() < 0.3:                                        # antena en el tejado
+                self.lin([x + w / 2, y_base - h, x + w / 2, y_base - h - 22], color, 2)
+            for wy in range(int(y_base - h + 12), int(y_base - 16), 26):
+                for wx in range(int(x + 10), int(x + w - 12), 20):
+                    if self.rnd.random() < ventanas:
+                        self.r(wx, wy, wx + 9, wy + 13, self.f["ventana"])
+            x += w + self.rnd.randint(2, 14)
+
+    # ---------------------------------------------------------- el suelo (común)
+    def suelo(self):
+        f, b, n = self.f, self.base, 10
+        for i in range(n):
+            y0 = b + (ALTO - b) * i / n
+            self.r(0, y0, ANCHO, y0 + (ALTO - b) / n + 1,
+                   mezclar(claro(f["suelo"], 0.12), oscuro(f["suelo"], 0.3), i / (n - 1)))
+        self.lin([0, b, ANCHO, b], oscuro(f["suelo"], 0.4), 3)
+
+    def lineas_suelo(self, filas):
+        """Baldosas o losas: líneas que se juntan a lo lejos y filas más juntas al fondo."""
+        b, col = self.base, self.f["linea"]
+        for k in range(-8, 9):
+            self.lin([ANCHO / 2 + k * 50, b, ANCHO / 2 + k * 190, ALTO], col)
+        for i in range(1, filas + 1):
+            y = b + (ALTO - b) * (i / filas) ** 1.6
+            self.lin([0, y, ANCHO, y], col)
+
+    def gente(self, n, colores):
+        """Gente mirando la pelea, al fondo."""
+        f, b = self.f, self.base
+        for i in range(n):
+            x = (i + 0.5) * ANCHO / n + self.rnd.uniform(-30, 30)
+            y, alto = b + self.rnd.uniform(4, 12), self.rnd.uniform(0.85, 1.1)
+            ropa = mezclar(self.rnd.choice(colores), f["edificio"], 0.45)
+            self.r(x - 6, y - 22 * alto, x + 6, y, oscuro(ropa, 0.3))
+            self.r(x - 9, y - 46 * alto, x + 9, y - 20 * alto, ropa)
+            self.o(x, y - 54 * alto, 7, 8, mezclar(self.rnd.choice(PIEL), f["edificio"], 0.45))
+
+    # ---------------------------------------------------------- 0) puerto al atardecer
+    def fondo_puerto(self):
+        f, b, mar = self.f, self.base, 420
+        self.ciudad(mar, 12, 56, mezclar(f["edificio"], f["cielo_b"], 0.55), 0.0, (26, 64))
+        for i in range(6):                                                     # el mar, más oscuro cerca
+            y0 = mar + (b - mar) * i / 6
+            self.r(0, y0, ANCHO, y0 + (b - mar) / 6 + 1, mezclar(oscuro(f["cielo_a"], 0.15), "#4a2c4c", i / 5))
+        sx = f["astro_xy"][0]
+        for i, y in enumerate(range(mar + 5, b - 4, 8)):                        # el sol reflejado en el agua
+            m = max(8, 64 - i * 5 + self.rnd.randint(-8, 8))
+            self.lin([sx - m, y, sx + m, y], mezclar(f["astro"], f["cielo_a"], 0.35), 3)
+        self.grua(60)
+        self.barco(410, 462)
+        self.contenedores(640)
+        for x, y in ((170, 90), (214, 70), (520, 130), (566, 112), (300, 150)):  # gaviotas
+            self.lin([x - 10, y - 5, x - 4, y, x, y - 3, x + 4, y, x + 10, y - 5], "#3a2434", 2)
+
+    def grua(self, x):
+        b, col = self.base, oscuro(self.f["edificio"], 0.45)
+        for xx in (x + 44, x + 62):                                            # la torre
+            self.lin([xx, b, xx, 196], col, 4)
+        zig = []
+        for i, y in enumerate(range(b, 196, -22)):
+            zig += [x + (44 if i % 2 else 62), y]
+        self.lin(zig, col, 2)
+        self.lin([x - 10, 200, x + 290, 200], col, 7)                          # el brazo y sus tirantes
+        for xx in (x + 290, x - 10):
+            self.lin([x + 53, 160, xx, 200], col, 2)
+        self.lin([x + 53, 160, x + 53, 200], col, 3)
+        self.r(x + 36, 204, x + 70, 228, col)                                   # la cabina
+        self.r(x + 42, 208, x + 64, 218, mezclar(self.f["ventana"], col, 0.3))
+        self.r(x - 14, 196, x + 14, 222, col)                                   # el contrapeso
+        self.lin([x + 236, 200, x + 236, 318], col, 2)                          # la caja colgada
+        caja = mezclar("#2f6fb5", col, 0.45)
+        self.r(x + 206, 318, x + 266, 346, caja, outline=col)
+        for xx in range(x + 212, x + 264, 8):
+            self.lin([xx, 320, xx, 344], oscuro(caja, 0.3))
+        self.pol([x + 30, b, x + 76, b, x + 66, b - 30, x + 40, b - 30], col)
+
+    def barco(self, x, y):
+        f = self.f
+        casco = mezclar("#8a2f2f", f["edificio"], 0.35)
+        self.r(x + 40, y - 30, x + 98, y, mezclar("#efe6d8", f["edificio"], 0.25), outline=CONTORNO)
+        for wx in (x + 48, x + 64, x + 80):
+            self.r(wx, y - 22, wx + 10, y - 12, f["ventana"])
+        self.r(x + 104, y - 46, x + 118, y, mezclar("#d64545", f["edificio"], 0.3), outline=CONTORNO)   # chimenea
+        self.r(x + 104, y - 46, x + 118, y - 40, CONTORNO)
+        self.lin([x + 26, y, x + 26, y - 64], CONTORNO, 3)                     # mástil y banderín
+        self.pol([x + 26, y - 64, x + 46, y - 58, x + 26, y - 52], ORO)
+        self.pol([x - 6, y, x + 156, y, x + 138, y + 26, x + 12, y + 26], casco, outline=CONTORNO, width=2)
+        self.lin([x + 2, y + 8, x + 150, y + 8], claro(casco, 0.4), 3)
+        self.lin([x + 20, y + 32, x + 130, y + 32], claro(f["cielo_a"], 0.2), 2)   # la espuma
+
+    def contenedores(self, x):
+        b = self.base
+        colores = ("#b5452f", "#2f6fb5", "#3f8f4f", "#c9a03a", "#8a4ab0")
+        for y, dx, n in ((b - 34, 0, 4), (b - 68, 30, 3)):
+            for i in range(n):
+                x0 = x + dx + i * 66
+                col = mezclar(self.rnd.choice(colores), self.f["edificio"], 0.3)
+                self.r(x0, y, x0 + 62, y + 34, col, outline=CONTORNO)
+                for xx in range(x0 + 6, x0 + 60, 8):
+                    self.lin([xx, y + 3, xx, y + 31], oscuro(col, 0.25))
+
+    def suelo_puerto(self):
+        b, col = self.base, self.f["linea"]
+        y, paso = float(b), 6.0
+        while y < ALTO:                                                        # tablones de madera
+            self.lin([0, y, ANCHO, y], col, 2)
+            for _ in range(3):
+                x = self.rnd.uniform(0, ANCHO)
+                self.lin([x, y, x, y + paso], col, 2)
+            y += paso
+            paso *= 1.28
+        for x in (150, 800):                                                   # norays para atar los barcos
+            self.r(x - 9, b - 18, x + 9, b + 6, "#2a2a32")
+            self.o(x, b - 18, 13, 5, "#3a3a44")
+        self.gente(6, ("#3a6ea5", "#d64545", "#e0e0e0"))
+
+    # ---------------------------------------------------------- 1) callejón de noche
+    def fondo_callejon(self):
+        f, b = self.f, self.base
+        self.ciudad(b, 150, 330, mezclar(f["edificio"], f["cielo_b"], 0.45), 0.0)
+        self.ciudad(b, 110, 250, f["edificio"], 0.3)
+        self.lin(self.curva((150, 96), (810, 118), 50), "#0a0a14", 2)          # cables
+        p0, p1 = (150, 230), (810, 206)
+        self.lin(self.curva(p0, p1, 60), "#0a0a14", 2)
+        for t, col in ((0.3, "#d64545"), (0.42, "#e0e0e0"), (0.56, "#3a7bd5"), (0.66, "#ffd166")):
+            x, y = self.punto_curva(p0, p1, 60, t)
+            self.r(x - 9, y, x + 9, y + 22, oscuro(col, 0.45))                  # ropa tendida
+        self.pared(0, 150)
+        self.pared(810, ANCHO)
+        self.escalera(14, 130)
+        self.neon(885, 210, "CAFÉ", "#ff5fa2")
+        self.neon(72, 410, "24H", "#5fe0ff")
+        self.cubos(176)
+        self.farola(735)
+
+    def pared(self, x0, x1):
+        b = self.base
+        ladrillo = mezclar("#6a3030", self.f["edificio"], 0.55)
+        junta = oscuro(ladrillo, 0.35)
+        self.r(x0, 0, x1, b, ladrillo)
+        for i, y in enumerate(range(10, b, 16)):
+            self.lin([x0, y, x1, y], junta)
+            for x in range(x0 + (i % 2) * 16, x1, 32):
+                self.lin([x, y, x, y + 16], junta)
+        canto = x1 - 10 if x0 == 0 else x0                                     # el canto, en sombra
+        self.r(canto, 0, canto + 10, b, oscuro(ladrillo, 0.45))
+
+    def escalera(self, x0, x1):
+        col = "#14141c"
+        for y in (170, 320):                                                   # rellanos con barandilla
+            self.lin([x0, y, x1 + 30, y], col, 5)
+            self.lin([x0, y - 26, x1 + 30, y - 26], col, 2)
+            for x in range(x0, x1 + 31, 12):
+                self.lin([x, y, x, y - 26], col)
+        self.lin([x0 + 10, 320, x1 + 20, 170], col, 4)
+        for i in range(1, 9):
+            x, y = lerp(x0 + 10, x1 + 20, i / 9), lerp(320, 170, i / 9)
+            self.lin([x - 8, y, x + 6, y], col, 2)
+
+    def neon(self, x, y, texto, color):
+        w = len(texto) * 17 + 26
+        self.r(x - w / 2 - 8, y - 28, x + w / 2 + 8, y + 28, mezclar(color, "#000000", 0.78))
+        for ancho, col in ((5, oscuro(color, 0.3)), (2, claro(color, 0.5))):
+            self.c.create_rectangle(x - w / 2, y - 20, x + w / 2, y + 20, outline=col, width=ancho, tags="fondo")
+        self.txt(x + 1, y + 2, texto, oscuro(color, 0.3), 18)
+        self.txt(x, y, texto, claro(color, 0.55), 18)
+
+    def cubos(self, x):
+        b = self.base
+        verde = mezclar("#2f5a44", self.f["edificio"], 0.3)
+        self.r(x, b - 44, x + 38, b + 4, verde, outline=CONTORNO)
+        self.r(x - 4, b - 52, x + 42, b - 42, oscuro(verde, 0.2), outline=CONTORNO)
+        for xx in (x + 12, x + 26):
+            self.lin([xx, b - 38, xx, b], oscuro(verde, 0.35), 2)
+        caja = mezclar("#a07840", self.f["edificio"], 0.35)
+        self.r(x + 46, b - 28, x + 84, b + 6, caja, outline=CONTORNO)
+        self.lin([x + 46, b - 18, x + 84, b - 18], claro(caja, 0.3), 3)
+
+    def farola(self, x):
+        b, luz = self.base, self.f["ventana"]
+        self.pol([x - 20, b - 196, x + 20, b - 196, x + 90, SUELO + 30, x - 90, SUELO + 30], luz, stipple="gray12")
+        self.r(x - 3, b - 210, x + 3, b + 10, "#20232b")
+        self.o(x, b - 210, 22, 18, mezclar(luz, self.color_cielo(b - 210), 0.6))
+        self.o(x, b - 210, 11, 11, luz)
+        self.r(x - 13, b - 226, x + 13, b - 218, "#20232b")
+
+    def suelo_callejon(self):
+        f = self.f
+        agua = mezclar(f["suelo"], f["cielo_b"], 0.55)
+        for x, y, rx, ry, neon in ((290, 584, 74, 10, "#ff5fa2"), (650, 612, 96, 13, "#5fe0ff"),
+                                   (110, 626, 56, 8, "#ffd36a")):              # charcos con reflejos
+            self.o(x, y, rx, ry, agua)
+            self.lin([x - rx * 0.4, y - 2, x + rx * 0.3, y - 2], oscuro(neon, 0.25), 3)
+            self.lin([x - rx * 0.2, y + 3, x + rx * 0.45, y + 3], oscuro(neon, 0.45), 2)
+        grieta = oscuro(f["suelo"], 0.35)
+        self.lin([420, 520, 446, 536, 438, 556, 470, 580], grieta, 2)
+        self.lin([820, 560, 846, 572, 880, 568], grieta, 2)
+        self.lin([0, SUELO + 50, ANCHO, SUELO + 50], mezclar(f["linea"], "#ffd36a", 0.25), 4, dash=(40, 30))
+
+    # ---------------------------------------------------------- 2) azotea rosa
+    def fondo_azotea(self):
+        f, b = self.f, self.base
+        self.ciudad(440, 50, 170, mezclar(f["edificio"], f["cielo_b"], 0.62), 0.0)
+        self.ciudad(452, 30, 120, mezclar(f["edificio"], f["cielo_b"], 0.35), 0.25)
+        self.deposito(60)
+        self.antena(620)
+        pretil = oscuro(f["edificio"], 0.05)
+        self.r(0, 452, ANCHO, b, pretil)                                       # el murete del borde
+        self.r(0, 448, ANCHO, 456, claro(pretil, 0.25))
+        for x in range(10, ANCHO, 56):                                         # la barandilla
+            self.lin([x, 452, x, 418], oscuro(pretil, 0.4), 3)
+        for y in (420, 436):
+            self.lin([0, y, ANCHO, y], oscuro(pretil, 0.4), 3)
+
+    def deposito(self, x):
+        madera = mezclar("#8a5a3a", self.f["edificio"], 0.3)
+        col = oscuro(madera, 0.45)
+        for xx in (x + 12, x + 88):                                            # patas con cruces
+            self.lin([xx, 330, xx, 452], col, 4)
+        self.lin([x + 12, 360, x + 88, 420], col, 2)
+        self.lin([x + 88, 360, x + 12, 420], col, 2)
+        self.r(x, 250, x + 100, 334, madera, outline=CONTORNO, width=2)
+        for xx in range(x + 12, x + 100, 14):
+            self.lin([xx, 252, xx, 332], oscuro(madera, 0.2))
+        for y in (266, 316):
+            self.lin([x - 2, y, x + 102, y], col, 3)
+        self.pol([x - 6, 252, x + 106, 252, x + 50, 212], oscuro(madera, 0.25), outline=CONTORNO, width=2)
+
+    def antena(self, x):
+        col = oscuro(self.f["edificio"], 0.4)
+        self.lin([x, 452, x, 270], col, 3)
+        for y, m in ((300, 30), (330, 22), (356, 14)):
+            self.lin([x - m, y, x + m, y], col, 2)
+        self.o(x, 268, 4, 4, "#ff4d4d")
+
+    def aire(self, x):
+        """Un aparato de aire acondicionado con su ventilador."""
+        b = self.base
+        gris = mezclar("#c8ccd4", self.f["edificio"], 0.3)
+        self.r(x - 40, b - 34, x + 40, b + 14, gris, outline=CONTORNO, width=2)
+        self.o(x - 12, b - 10, 17, 17, oscuro(gris, 0.35), outline=CONTORNO)
+        for i in range(3):
+            a = i * 2.094
+            self.lin([x - 12, b - 10, x - 12 + math.cos(a) * 14, b - 10 + math.sin(a) * 14], claro(gris, 0.2), 3)
+        for y in range(b - 26, b + 10, 6):
+            self.lin([x + 12, y, x + 34, y], oscuro(gris, 0.3))
+
+    def suelo_azotea(self):
+        self.lineas_suelo(7)
+        self.aire(770)
+        self.aire(870)
+
+    # ---------------------------------------------------------- 3) mercado verde
+    def fondo_mercado(self):
+        f = self.f
+        self.ciudad(self.base, 140, 300, mezclar(f["edificio"], f["cielo_b"], 0.4), 0.28)
+        toldos = (("#d64545", "#fff4e8"), ("#3f9a5a", "#fff4d0"), ("#e0a030", "#fff8e8"), ("#3a7bd5", "#f0f6ff"))
+        for i, x in enumerate((14, 252, 490, 728)):
+            self.puesto(x, 218, toldos[i])
+        self.farolillos((0, 112), (ANCHO, 128), 46)
+
+    def puesto(self, x, w, colores):
+        f, b = self.f, self.base
+        madera = mezclar("#8a5a3a", f["edificio"], 0.25)
+        self.r(x + 4, 392, x + w - 4, b - 54, oscuro(f["edificio"], 0.45))     # el interior, en sombra
+        for xx in (x + 8, x + w - 8):
+            self.lin([xx, 350, xx, b], oscuro(madera, 0.3), 5)
+        n = 8
+        for s in range(n):                                                     # el toldo a rayas
+            x0, x1 = x + s * w / n, x + (s + 1) * w / n
+            col = mezclar(colores[s % 2], f["edificio"], 0.15)
+            self.pol([x0, 356, x1, 356, x1 + 6, 394, x0 + 6, 394], col)
+            self.o((x0 + x1) / 2 + 6, 394, w / n / 2, 7, col)
+        self.lin([x - 2, 356, x + w + 2, 356], oscuro(madera, 0.35), 4)
+        self.r(x, b - 54, x + w, b + 4, madera, outline=CONTORNO, width=2)    # el mostrador
+        self.r(x - 4, b - 60, x + w + 4, b - 50, claro(madera, 0.2), outline=CONTORNO)
+        for y in (b - 34, b - 16):
+            self.lin([x + 2, y, x + w - 2, y], oscuro(madera, 0.25), 2)
+        frutas = ("#ff8c1a", "#e0303a", "#ffd23f", "#6abf3a", "#8a3ab0")
+        for i in range(10):
+            fx = x + 14 + i * (w - 28) / 9
+            col = self.rnd.choice(frutas)
+            self.o(fx, b - 67, 8, 8, col, outline=oscuro(col, 0.4))
+            self.o(fx - 3, b - 70, 2, 2, claro(col, 0.6))
+
+    def farolillos(self, p0, p1, caida):
+        self.lin(self.curva(p0, p1, caida), "#2a2a2a", 2)
+        colores = ("#e0303a", "#ffb030", "#ff6a3a")
+        for i in range(1, 16):
+            x, y = self.punto_curva(p0, p1, caida, i / 16)
+            col = colores[i % 3]
+            self.lin([x, y, x, y + 6], "#2a2a2a")
+            self.o(x, y + 16, 9, 11, col, outline=oscuro(col, 0.4))
+            self.o(x - 2, y + 13, 3, 4, claro(col, 0.55))
+
+    def suelo_mercado(self):
+        f, b = self.f, self.base
+        piedra, junta = claro(f["suelo"], 0.08), oscuro(f["suelo"], 0.3)
+        y, fila = b + 4.0, 0
+        while y < ALTO + 10:                                                   # adoquines
+            alto = 8 + (y - b) * 0.16
+            ancho = alto * 2.3
+            x = -(fila % 2) * ancho / 2
+            while x < ANCHO + ancho:
+                self.o(x, y, ancho / 2 - 1.5, alto / 2, piedra, outline=junta)
+                x += ancho + 2
+            y += alto + 1.5
+            fila += 1
+        self.gente(8, ("#d64545", "#3a7bd5", "#ffd166", "#3f9a5a"))
+
+    # ---------------------------------------------------------- 4) templo rojo
+    def fondo_templo(self):
+        f = self.f
+        self.montanas(360, mezclar(f["edificio"], f["cielo_b"], 0.6), 9, 150)
+        self.montanas(430, mezclar(f["edificio"], f["cielo_b"], 0.35), 7, 120)
+        self.pagoda(480)
+        self.arco()
+
+    def montanas(self, y, color, n, alto):
+        pts, paso = [0, self.base], ANCHO / n
+        for i in range(n + 1):
+            pts += [i * paso, y - self.rnd.uniform(0.25, 0.45) * alto]
+            if i < n:
+                pts += [i * paso + paso / 2, y - self.rnd.uniform(0.7, 1.0) * alto]
+        self.pol(pts + [ANCHO, self.base], color)
+
+    def pagoda(self, x):
+        f, b = self.f, self.base
+        muro, teja = mezclar("#5a1818", f["edificio"], 0.4), oscuro(f["edificio"], 0.35)
+        self.r(x - 120, b - 26, x + 120, b, mezclar("#5a4a4a", f["edificio"], 0.4), outline=CONTORNO)   # escalones
+        for y in (b - 18, b - 9):
+            self.lin([x - 120, y, x + 120, y], CONTORNO)
+        y = b - 26
+        for i in range(3):                                                     # tres pisos con tejados
+            w = 120 - i * 28
+            self.r(x - w / 2, y - 44, x + w / 2, y, muro, outline=CONTORNO)
+            self.r(x - 12, y - 34, x + 12, y - 6, f["ventana"])
+            y -= 44
+            self.pol([x - w / 2 - 40, y - 2, x - w / 2 - 20, y + 8, x + w / 2 + 20, y + 8, x + w / 2 + 40, y - 2,
+                      x + w / 2 + 6, y - 26, x - w / 2 - 6, y - 26], teja, outline=CONTORNO)
+            y -= 26
+        self.lin([x, y, x, y - 44], teja, 4)
+        for i in range(3):
+            self.o(x, y - 10 - i * 11, 6, 3, teja)
+
+    def arco(self):
+        """Dos columnas rojas con vigas arriba y farolillos de papel."""
+        b = self.base
+        rojo, sombra = "#a8231f", "#6e1513"
+        for x in (34, 896):
+            self.r(x, 150, x + 30, b + 6, rojo, outline=CONTORNO, width=2)
+            self.r(x + 20, 150, x + 30, b + 6, sombra)
+            self.r(x - 6, b - 4, x + 36, b + 10, "#4a3a3a", outline=CONTORNO)
+        self.pol([0, 118, ANCHO, 118, ANCHO - 14, 142, 14, 142], sombra, outline=CONTORNO, width=2)
+        self.r(20, 164, ANCHO - 20, 178, rojo, outline=CONTORNO, width=2)
+        for x in (210, 750):
+            self.farol_papel(x, 178)
+
+    def farol_papel(self, x, y):
+        self.lin([x, y, x, y + 30], CONTORNO, 2)
+        self.o(x, y + 60, 34, 34, mezclar("#ff8a3a", self.color_cielo(y + 60), 0.6))
+        self.o(x, y + 60, 20, 26, "#ff6a3a", outline=CONTORNO, width=2)
+        self.o(x - 4, y + 56, 8, 14, "#ffb070")
+        for dy in (-12, 0, 12):
+            self.lin([x - 18, y + 60 + dy, x + 18, y + 60 + dy], "#c0442a")
+        self.r(x - 9, y + 30, x + 9, y + 36, CONTORNO)
+        self.r(x - 9, y + 84, x + 9, y + 90, CONTORNO)
+
+    def linterna_piedra(self, x):
+        b, piedra = self.base, mezclar("#8a7f78", self.f["edificio"], 0.35)
+        self.r(x - 16, b + 2, x + 16, b + 10, piedra, outline=CONTORNO)
+        self.r(x - 6, b - 26, x + 6, b + 2, piedra, outline=CONTORNO)
+        self.r(x - 15, b - 50, x + 15, b - 26, piedra, outline=CONTORNO)
+        self.r(x - 7, b - 45, x + 7, b - 31, self.f["ventana"])
+        self.pol([x - 24, b - 50, x + 24, b - 50, x, b - 68], oscuro(piedra, 0.2), outline=CONTORNO)
+
+    def suelo_templo(self):
+        self.lineas_suelo(5)
+        for x in (250, 710):
+            self.linterna_piedra(x)
+        for _ in range(36):                                                    # pétalos cayendo
+            x, y = self.rnd.uniform(0, ANCHO), self.rnd.uniform(190, ALTO)
+            self.o(x, y, 3, 2, self.rnd.choice(("#ffb3c7", "#ff8fb0", "#ffd0dc")))
+
+    # ---------------------------------------------------------- 5) estadio nacional y 6) arena mundial
+    def fondo_estadio(self):
+        f = self.f
+        self.gradas(246, f["edificio"], ("#ff5a5f", "#ffd166", "#2aa876", "#ffffff", "#3a7bd5"))
+        for x in (34, 926):
+            self.foco(x)
+        self.pancartas(246)
+        self.cuerdas(("#d64545", "#ffffff", "#3a7bd5"), "#d64545", "#3a7bd5")
+
+    def fondo_arena(self):
+        f, b = self.f, self.base
+        self.gradas(276, f["edificio"], ("#6a3fb0", "#ff5fa2", "#ffd166", "#5fd0ff", "#ffffff"))
+        for _ in range(70):                                                    # barritas de luz del público
+            x, y = self.rnd.uniform(0, ANCHO), self.rnd.uniform(282, b - 6)
+            col = self.rnd.choice(("#ffd166", "#5fe0ff", "#ff5fa2", "#ffffff"))
+            self.lin([x, y, x + self.rnd.uniform(-3, 3), y - 8], col, 3)
+        self.pantalla(480, 80)
+        self.focos_techo()
+        self.cuerdas((ORO, "#ffffff", "#ff5fa2"), ORO, "#ff5fa2")
+
+    def gradas(self, y0, color, colores):
+        """Gradas llenas de público: cada fila son camisetas y cabezas de colores (líneas a trozos)."""
+        self.r(0, y0 - 18, ANCHO, y0, oscuro(color, 0.5))
+        for i, y in enumerate(range(y0, self.base, 16)):
+            self.r(0, y, ANCHO, y + 16, oscuro(color, 0.15 if i % 2 else 0.25))
+            n = i % len(colores)
+            cols = colores[n:] + colores[:n]
+            for j in range(3):
+                d = (j * 6 + i * 4) % 18
+                self.lin([0, y + 11, ANCHO, y + 11], mezclar(cols[j], color, 0.25), 7, dash=(6, 12), dashoffset=d)
+                self.lin([0, y + 4, ANCHO, y + 4], mezclar(PIEL[(i + j) % 4], color, 0.25), 5, dash=(4, 14),
+                         dashoffset=(d + 17) % 18)
+
+    def foco(self, x):
+        b, gris = self.base, "#2a2f3a"
+        hacia = 1 if x < ANCHO / 2 else -1
+        self.pol([x - 30, 108, x + 30, 108, x + hacia * 520 + 90, SUELO + 60, x + hacia * 520 - 90, SUELO + 60],
+                 "#fffbe0", stipple="gray12")                                  # el haz de luz
+        self.lin([x, b, x, 100], gris, 7)
+        self.r(x - 34, 52, x + 34, 108, gris, outline=CONTORNO, width=2)
+        for i in range(4):
+            for j in range(2):
+                self.o(x - 24 + i * 16, 66 + j * 26, 7, 7, "#fffbe0", outline="#ffe9a0")
+
+    def pancartas(self, y):
+        colores = ("#d64545", "#3a7bd5", "#ffd166", "#2aa876")
+        for i, x in enumerate(range(110, ANCHO - 100, 130)):
+            col = colores[i % 4]
+            self.r(x, y - 16, x + 84, y + 10, col, outline=CONTORNO)
+            self.lin([x + 8, y - 3, x + 76, y - 3], claro(col, 0.6), 3)
+
+    def cuerdas(self, colores, poste1, poste2):
+        """Los postes y las tres cuerdas del ring."""
+        b = self.base
+        for x, col in ((26, poste1), (934, poste2)):
+            self.r(x - 8, 404, x + 8, b + 8, col, outline=CONTORNO, width=2)
+            self.r(x - 10, 398, x + 10, 408, claro(col, 0.3), outline=CONTORNO)
+        for y, col in zip((424, 448, 472), colores):
+            self.lin([26, y, 934, y], oscuro(col, 0.35), 5)
+            self.lin([26, y - 1, 934, y - 1], col, 3)
+
+    def pantalla(self, x, y):
+        f, metal = self.f, "#3a3550"
+        self.lin([150, y - 30, 810, y - 30], metal, 5)                         # la estructura del techo
+        self.lin([150, y - 42, 810, y - 42], metal, 3)
+        zig = []
+        for i, xx in enumerate(range(150, 811, 30)):
+            zig += [xx, y - 30 - (12 if i % 2 else 0)]
+        self.lin(zig, metal, 2)
+        for xx in (x - 120, x + 120):
+            self.lin([xx, y - 30, xx, y], metal, 3)
+        self.r(x - 170, y - 8, x + 170, y + 148, mezclar(f["astro"], self.color_cielo(y), 0.75))
+        self.r(x - 160, y, x + 160, y + 140, "#0a0620", outline=ORO, width=4)
+        self.txt(x, y + 46, "FINAL", f["astro"], 34)
+        self.txt(x, y + 92, "CAMPEONATO MUNDIAL", "#ffffff", 15)
+        for dx in (-120, 120):
+            self.pol(estrella(x + dx, y + 46, 16, 7, 5, -math.pi / 2), f["astro"])
+        self.lin([x - 140, y + 118, x + 140, y + 118], "#6a3fb0", 3)
+
+    def focos_techo(self):
+        for x0, x1, col in ((90, 360, "#ffd166"), (330, 600, "#d9c6ff"), (630, 380, "#d9c6ff"), (870, 600, "#ffd166")):
+            self.pol([x0 - 12, 40, x0 + 12, 40, x1 + 80, SUELO + 40, x1 - 80, SUELO + 40], col, stipple="gray12")
+            self.o(x0, 40, 14, 10, claro(col, 0.4), outline=CONTORNO)
+
+    def suelo_ring(self, texto, color):
+        f = self.f
+        cx, cy = ANCHO / 2, 594
+        self.o(cx, SUELO, 300, 26, claro(f["suelo"], 0.35), stipple="gray25")  # la luz de los focos en la lona
+        self.o(cx, cy, 250, 34, "", outline=mezclar(color, f["suelo"], 0.55), width=4)
+        self.o(cx, cy, 200, 26, "", outline=mezclar(color, f["suelo"], 0.7), width=2)
+        self.txt(cx, cy, texto, mezclar(color, f["suelo"], 0.6), 22)
+        self.r(0, ALTO - 24, ANCHO, ALTO, oscuro(f["suelo"], 0.45))           # el borde del ring
+        self.lin([0, ALTO - 24, ANCHO, ALTO - 24], claro(f["suelo"], 0.3), 3)
+
+    def suelo_estadio(self):
+        self.suelo_ring("NACIONAL", "#ffffff")
+
+    def suelo_arena(self):
+        self.suelo_ring("MUNDIAL", ORO)
+
+
 # ============================================================== EL JUEGO (ventana, menús, teclado y dibujo)
 class Juego:
     def __init__(self, usuario):
@@ -1698,8 +2674,10 @@ class Juego:
         """Un botón. accion(d): d vale -1 (a la izquierda), +1 (a la derecha) o +1 si se pulsa."""
         c = self.canvas
         marcado = self.foco == len(self.items) and activo
-        c.create_rectangle(x0, y0, x1, y1, fill="#2a3150" if marcado else PANEL,
-                           outline=ORO if marcado else APAGADO, width=3, tags=tag)
+        relleno = "#2a3150" if marcado else PANEL
+        c.create_rectangle(x0 + 3, y0 + 4, x1 + 3, y1 + 4, fill="#07080c", outline="", tags=tag)    # sombra
+        c.create_rectangle(x0, y0, x1, y1, fill=relleno, outline=ORO if marcado else APAGADO, width=3, tags=tag)
+        c.create_line(x0 + 5, y0 + 5, x1 - 5, y0 + 5, fill=claro(relleno, 0.18), width=2, tags=tag)  # brillo
         c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=texto, fill="white" if activo else "#8a90a5",
                       font=(FUENTE, tamano, "bold"), tags=tag)
         self.items.append({"caja": (x0, y0, x1, y1), "accion": accion, "selector": selector, "activo": activo})
@@ -1810,10 +2788,20 @@ class Juego:
         if oscurecer:
             c.create_rectangle(0, 0, ANCHO, ALTO, fill="black", stipple="gray50", outline="", tags="ui")
 
+    def panel(self, x0, y0, x1, y1, tag="ui"):
+        """Un recuadro oscuro para que el texto se lea bien encima del escenario."""
+        c = self.canvas
+        c.create_rectangle(x0 + 3, y0 + 4, x1 + 3, y1 + 4, fill="#07080c", outline="", tags=tag)
+        c.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=APAGADO, width=2, tags=tag)
+
     def titulo(self, x, y, texto, color, tam, tag="ui"):
         c = self.canvas
-        c.create_text(x + 4, y + 4, text=texto, fill="#000000", font=(FUENTE, tam, "bold"), tags=tag)
-        c.create_text(x, y, text=texto, fill=color, font=(FUENTE, tam, "bold"), tags=tag)
+        fuente = (FUENTE, tam, "bold")
+        if not color.startswith("#"):
+            color = "#ffffff"
+        c.create_text(x + 4, y + 5, text=texto, fill="#000000", font=fuente, tags=tag)
+        c.create_text(x + 2, y + 2, text=texto, fill=oscuro(color, 0.55), font=fuente, tags=tag)
+        c.create_text(x, y, text=texto, fill=color, font=fuente, tags=tag)
 
     def figura(self, pj, pal, x, cara, tag="ui"):
         l = Luchador(0, pj, pal)
@@ -1824,6 +2812,7 @@ class Juego:
     def ficha(self, x_centro, pj, etiqueta):
         """Nombre, estilo, puntos, rasgo y especiales de un luchador (encima de su dibujo)."""
         c = self.canvas
+        self.panel(x_centro - 114, 70, x_centro + 114, 362)
         c.create_text(x_centro, 84, text=etiqueta, fill="#aab0c8", font=(FUENTE, 11, "bold"), tags="ui")
         c.create_text(x_centro, 110, text=pj["nombre"].upper(), fill=mezclar(pj["paleta"]["traje"], "#ffffff", 0.3),
                       font=(FUENTE, 22, "bold"), tags="ui")
@@ -1857,6 +2846,8 @@ class Juego:
         self.item(x0, 282, x1, 338, "3   MODO INFINITO", lambda dd: self.ir_a("infinito"), 18)
         self.item(x0, 348, x1, 392, "Salir", lambda dd: self.cerrar(), 14)
         h, r = d["historia"], d["rapida"]
+        self.panel(24, 402, 936, 456)
+        self.panel(110, 556, 850, 628)
         ganadas = sum(e["ganadas"] for e in r["vs_bot"].values())
         perdidas = sum(e["perdidas"] for e in r["vs_bot"].values())
         c.create_text(480, 418, fill="white", font=(FUENTE, 12, "bold"), tags="ui",
@@ -1903,6 +2894,7 @@ class Juego:
         self.item(x0, 446, x1, 492, "Volver", lambda dd: self.ir_a("menu"), 14)
         ayuda = ("Tú: A D W S · F puño · G patada · H especial · S+H especial 2  (o flechas y J K L)" if bot else
                  "J1: A D W S · F G H · S+H        J2: flechas · J K L · abajo+L")
+        self.panel(180, 506, 780, 534)
         c.create_text(480, 520, text=ayuda, fill="#c3c8de", font=(FUENTE, 11), tags="ui")
         pal = paletas_de(p1, p2)
         self.ficha(140, p1, "J1" if not bot else "TÚ")
@@ -1922,13 +2914,14 @@ class Juego:
                   lambda dd: self.cambiar_pj(d, "personaje", dd), 14, selector=True)
         self.item(x0, 164, x1, 220, "¡EMPEZAR!", lambda dd: self.empezar_infinito(), 18)
         self.item(x0, 232, x1, 278, "Volver", lambda dd: self.ir_a("menu"), 14)
-        c.create_rectangle(270, 306, 690, 422, fill=PANEL, outline=APAGADO, width=2, tags="ui")
-        c.create_text(480, 336, width=380, justify="center", fill="#e6e9f5", font=(FUENTE, 12),
+        self.panel(270, 298, 690, 428)
+        c.create_text(480, 312, width=390, justify="center", anchor="n", fill="#e6e9f5", font=(FUENTE, 12),
                       text="Gana un combate y empieza otro contra otro luchador, en otro escenario. "
                            "Cada victoria hace al rival un poco mejor. ¡Sigue hasta que pierdas!", tags="ui")
-        c.create_text(480, 400, text="Cada combate es a una sola ronda.", fill="#aab0c8", font=(FUENTE, 10), tags="ui")
+        c.create_text(480, 410, text="Cada combate es a una sola ronda.", fill="#aab0c8", font=(FUENTE, 10), tags="ui")
         self.ficha(140, p1, "TÚ")
         self.figura(p1, p1["paleta"], 140, 1)
+        self.panel(706, 70, 934, 334)
         c.create_text(820, 110, text="RÉCORD", fill="#aab0c8", font=(FUENTE, 14, "bold"), tags="ui")
         self.titulo(820, 190, str(inf["mejor"]), ORO, 64)
         c.create_text(820, 244, text="victorias seguidas", fill="white", font=(FUENTE, 12, "bold"), tags="ui")
@@ -1953,12 +2946,13 @@ class Juego:
             marca = "(superado)" if ep["gi"] < h else ("(¡nuevo!)" if ep["gi"] == h else "(bloqueado)")
             rv = PERSONAJES[IDX[ep["rival"]]]["nombre"]
             self.item(x0, 148 + k * 58, x1, 198 + k * 58, f"{ep['num']}. {ep['titulo']}  ·  {rv}   {marca}",
-                      lambda dd, gi=ep["gi"]: self.empezar_episodio(gi), 13, activo=ep["gi"] <= h)
+                      lambda dd, gi=ep["gi"]: self.empezar_episodio(gi), 12, activo=ep["gi"] <= h)
         y = 148 + len(eps) * 58
         self.item(x0, y, x1, y + 46, f"Tu luchador:  ◀  {mio['nombre']}  ▶",
                   lambda dd: self.cambiar_pj(d, "personaje", dd), 14, selector=True)
         self.item(x0, y + 56, x1, y + 102, "Volver", lambda dd: self.ir_a("menu"), 14)
         puntos = max(1, min(5, round(vista["dif"] * 5 + 0.3)))
+        self.panel(290, y + 114, 670, y + 142)
         c.create_text(480, y + 128, text=f"Rival: {rival['nombre']}   ·   Dificultad: " + "●" * puntos + "○" * (5 - puntos),
                       fill="#d0d4e8", font=(FUENTE, 11, "bold"), tags="ui")
         self.ficha(140, mio, "TÚ")
@@ -2052,51 +3046,9 @@ class Juego:
             self.dibujar_fondo(idx)
 
     def dibujar_fondo(self, idx):
-        c = self.canvas
-        f = FONDOS[idx]
-        rnd = random.Random(idx * 7 + 3)
-        c.delete("fondo")
-        base = SUELO - 40
-        franjas = 24
-        for i in range(franjas):
-            c.create_rectangle(0, base * i / franjas, ANCHO, base * (i + 1) / franjas + 1,
-                               fill=mezclar(f["cielo_a"], f["cielo_b"], i / (franjas - 1)), outline="", tags="fondo")
-        for radio, t in ((64, 0.7), (50, 0.4), (38, 0.0)):                     # el sol o la luna con su brillo
-            c.create_oval(730 - radio, 110 - radio, 730 + radio, 110 + radio,
-                          fill=mezclar(f["astro"], f["cielo_b"], t), outline="", tags="fondo")
-        x = -10
-        while x < ANCHO:                                                       # edificios lejanos
-            w, h = rnd.randint(60, 120), rnd.randint(110, 300)
-            c.create_rectangle(x, base - h, x + w, base, fill=mezclar(f["edificio"], f["cielo_b"], 0.5),
-                               outline="", tags="fondo")
-            x += w + rnd.randint(0, 8)
-        x = -20
-        while x < ANCHO:                                                       # edificios cercanos
-            w, h = rnd.randint(80, 150), rnd.randint(90, 230)
-            c.create_rectangle(x, base - h, x + w, base, fill=f["edificio"], outline="", tags="fondo")
-            for wy in range(int(base - h + 14), int(base - 20), 30):
-                for wx in range(int(x + 12), int(x + w - 14), 22):
-                    if rnd.random() < 0.35:
-                        c.create_rectangle(wx, wy, wx + 10, wy + 14, fill=f["ventana"], outline="", tags="fondo")
-            x += w + rnd.randint(4, 20)
-        c.create_rectangle(0, base, ANCHO, SUELO, fill=mezclar(f["suelo"], "#000000", 0.35), outline="", tags="fondo")
-        gente = mezclar(f["edificio"], "#000000", 0.45)
-        for gx in range(10, ANCHO, 34):                                        # el público, de lejos
-            gx += rnd.randint(-6, 6)
-            gy = SUELO - rnd.randint(22, 34)
-            c.create_rectangle(gx - 9, gy, gx + 9, SUELO, fill=gente, outline="", tags="fondo")
-            c.create_oval(gx - 8, gy - 16, gx + 8, gy, fill=gente, outline="", tags="fondo")
-        c.create_rectangle(0, SUELO, ANCHO, ALTO, fill=f["suelo"], outline="", tags="fondo")
-        c.create_line(0, SUELO, ANCHO, SUELO, fill=f["linea"], width=4, tags="fondo")
-        for k in range(-7, 8):
-            c.create_line(ANCHO / 2 + k * 55, SUELO, ANCHO / 2 + k * 190, ALTO, fill=f["linea"], tags="fondo")
-        for y in (SUELO + 30, SUELO + 75):
-            c.create_line(0, y, ANCHO, y, fill=f["linea"], tags="fondo")
-        for lx in (110, 850):                                                  # farolas
-            c.create_rectangle(lx - 3, SUELO - 210, lx + 3, SUELO, fill="#20232b", outline="", tags="fondo")
-            c.create_oval(lx - 24, SUELO - 236, lx + 24, SUELO - 196, fill=mezclar(f["ventana"], f["cielo_b"], 0.6),
-                          outline="", tags="fondo")
-            c.create_oval(lx - 12, SUELO - 228, lx + 12, SUELO - 204, fill=f["ventana"], outline="", tags="fondo")
+        self.canvas.delete("fondo")
+        PintorFondo(self.canvas, idx).dibujar()
+        self.canvas.tag_lower("fondo")
         self.fondo_idx = idx
 
     # ---------------------------------------------------------- dibujo de cada paso
@@ -2118,180 +3070,14 @@ class Juego:
     def sombra(self, l, tag):
         if l.invisible():
             return
-        w = max(22.0, 34 - (SUELO - l.y) * 0.08)
-        self.canvas.create_oval(l.x - w, SUELO - 7, l.x + w, SUELO + 9, fill="#000000", outline="",
-                                stipple="gray50", tags=tag)
+        w = max(22.0, 36 - (SUELO - l.y) * 0.08) * l.pj["cuerpo"]["esc"]
+        c = self.canvas
+        c.create_oval(l.x - w - 7, SUELO - 8, l.x + w + 7, SUELO + 10, fill="#000000", outline="", stipple="gray25",
+                      tags=tag)
+        c.create_oval(l.x - w, SUELO - 6, l.x + w, SUELO + 8, fill="#000000", outline="", stipple="gray50", tags=tag)
 
     def dibujar_luchador(self, l, tag):
-        if l.invisible():
-            return
-        c = self.canvas
-        p = pose(l)
-        pj, pal = l.pj, l.paleta
-        cu, acc, top = pj["cuerpo"], pj["acc"], pj["top"]
-        esc, sx, cara = cu["esc"], p["sx"], l.cara
-        traje, piel, pelo, acento = pal["traje"], pal["piel"], pal["pelo"], pal["acento"]
-        if l.destello > 0 and l.destello % 6 < 3:           # parpadeo blanco al recibir un golpe
-            traje = piel = "#ffffff"
-        vuelo = math.sin(l.t * 0.2) * 3
-        viento = -limitar(l.vx * cara, -6.0, 6.0) * 2.2     # capa, pelo y bufanda se echan atrás al correr
-        cad, hom = p["cadera"], p["hombro"]
-
-        def T(q):
-            return l.x + cara * q[0] * esc * sx, l.y + p["dy"] + q[1] * esc
-
-        def plano(pts):
-            return [v for q in pts for v in T(q)]
-
-        def miembro(pts, ancho, color):
-            pl = plano(pts)
-            c.create_line(*pl, width=ancho + 4, fill=CONTORNO, capstyle="round", joinstyle="round", tags=tag)
-            c.create_line(*pl, width=ancho, fill=color, capstyle="round", joinstyle="round", tags=tag)
-
-        def pierna(pie):
-            rodilla, fin = ik(cad, pie, 34, 34, -1)
-            if pj["pantalon"] == "corto":                   # pantalón corto: la pierna se ve
-                miembro([cad, rodilla, fin], cu["pierna"] - 2, piel)
-                miembro([cad, entre(cad, rodilla, 0.85)], cu["pierna"] + 1, traje)
-            else:
-                miembro([cad, rodilla, fin], cu["pierna"], traje)
-            if "botas" in acc:
-                miembro([entre(rodilla, fin, 0.45), fin], cu["pierna"] - 1, acento)
-            fx, fy = T(fin)
-            c.create_oval(fx - 8 + cara * 4, fy - 6, fx + 10 + cara * 4, fy + 5,
-                          fill=acento if "botas" in acc else "#25252d", outline=CONTORNO, tags=tag)
-
-        def brazo(mano):
-            codo, fin = ik(hom, mano, 25, 25, 1)
-            miembro([hom, codo, fin], cu["brazo"], piel)
-            if "vendas" in acc:
-                miembro([entre(codo, fin, 0.25), fin], cu["brazo"] + 3, "#efe8d4")
-            elif "brazaletes" in acc:
-                miembro([entre(codo, fin, 0.5), entre(codo, fin, 0.78)], cu["brazo"] + 3, ORO)
-            mx, my = T(fin)
-            r = 8 + (1 if cu["brazo"] >= 11 else 0) + (5 if "guantes" in acc else 0)
-            c.create_oval(mx - r, my - r, mx + r, my + r, fill="#efe8d4" if "vendas" in acc else acento,
-                          outline=CONTORNO, width=2, tags=tag)
-
-        # --- auras (detrás de todo): guardia, armadura y furia
-        aura = None
-        if l.contra_activa():
-            aura = (ORO, 3, (6, 4))
-        elif l.armadura_activa():
-            aura = ("#ff9a3c", 3, (4, 3))
-        elif l.furia and l.vida <= VIDA * 0.3 and l.estado != "ko":
-            aura = ("#ff4d4d", 2, (2, 5))
-        if aura:
-            c.create_oval(l.x - 40, l.y - 150, l.x + 40, l.y + 4, outline=aura[0], width=aura[1], dash=aura[2],
-                          tags=tag)
-        # --- la capa va detrás del cuerpo
-        if "capa" in acc:
-            c.create_polygon(*plano([(hom[0] - 2, hom[1]), (hom[0] - 6, hom[1] + 8),
-                                     (-26 + viento + vuelo, cad[1] + 10), (-20 + viento * 0.8, cad[1] + 34 + vuelo),
-                                     (cad[0] - 2, cad[1] + 18)]),
-                             fill=mezclar(acento, "#000000", 0.35), outline=CONTORNO, tags=tag)
-        pierna(p["pie_t"])
-        brazo(p["mano_t"])
-        # --- el tronco y lo que lleva puesto
-        miembro([cad, hom], cu["tronco"], traje)
-        w = cu["tronco"] / 2 - 2
-        if top == "rayas":
-            for t in (0.3, 0.55, 0.8):
-                x0, y0 = T(entre(cad, hom, t))
-                c.create_line(x0 - w, y0, x0 + w, y0, width=3, fill=acento, tags=tag)
-        elif top == "rayo":
-            m = entre(cad, hom, 0.5)
-            zig = [(2, -14), (-5, 1), (0, 1), (-4, 14), (6, -3), (1, -3)]
-            c.create_polygon(*plano([(m[0] + q[0], m[1] + q[1]) for q in zig]), fill=acento, outline="", tags=tag)
-        elif top == "kimono":
-            c.create_polygon(*plano([(cad[0] - 13, cad[1] - 2), (cad[0] + 13, cad[1] - 2),
-                                     (cad[0] + 17, cad[1] + 26), (cad[0] - 17, cad[1] + 26)]),
-                             fill=mezclar(traje, "#000000", 0.2), outline=CONTORNO, tags=tag)
-            c.create_line(*plano([(hom[0] - 8, hom[1] + 2), entre(cad, hom, 0.45), (hom[0] + 8, hom[1] + 2)]),
-                          width=3, fill=acento, tags=tag)
-        elif top == "peto":
-            c.create_line(*plano([entre(cad, hom, 0.12), entre(cad, hom, 0.95)]), width=cu["tronco"] - 5,
-                          fill=mezclar(traje, "#ffffff", 0.35), capstyle="round", tags=tag)
-            c.create_line(*plano([entre(cad, hom, 0.15), entre(cad, hom, 0.9)]), width=2, fill=acento, tags=tag)
-        elif top == "dragon":
-            mx, my = T(entre(cad, hom, 0.55))
-            c.create_oval(mx - 8, my - 8, mx + 8, my + 8, fill=acento, outline=CONTORNO, tags=tag)
-            c.create_oval(mx - 3, my - 3, mx + 3, my + 3, fill=traje, outline="", tags=tag)
-        bx, by = T(cad)
-        c.create_line(bx - w - 2, by - 2, bx + w + 2, by - 2, width=6, fill=acento, tags=tag)    # el cinturón
-        if "hombreras" in acc:
-            hx, hy = T(hom)
-            c.create_oval(hx - 12, hy - 9, hx + 12, hy + 9, fill=acento, outline=CONTORNO, width=2, tags=tag)
-        # --- la cabeza
-        cx, cy = T(p["cabeza"])
-        r = cu["cabeza"]
-        if "bufanda" in acc:                                                    # la cola va detrás de la cabeza
-            hx, hy = T(hom)
-            c.create_line(*plano([(hom[0], hom[1] - 4), (hom[0] - 16 + viento * 0.5, hom[1] + 2 + vuelo),
-                                  (hom[0] - 34 + viento, hom[1] + 8 + vuelo * 1.6)]),
-                          width=7, fill=acento, capstyle="round", joinstyle="round", tags=tag)
-            c.create_oval(hx - 8, hy - 10, hx + 8, hy + 2, fill=acento, outline=CONTORNO, tags=tag)
-        estilo = pj["pelo"]
-        if estilo == "coleta":                                                  # detrás de la cabeza
-            c.create_line(cx - cara * 10, cy - 6, cx - cara * 22, cy + 4, cx - cara * (26 - viento * 0.4), cy + 16 + vuelo,
-                          width=6, fill=pelo, capstyle="round", joinstyle="round", tags=tag)
-        elif estilo == "largo":
-            c.create_polygon(cx - cara * 8, cy - 10, cx - cara * (24 - viento * 0.5), cy + 4,
-                             cx - cara * (30 - viento * 0.8), cy + 30 + vuelo, cx - cara * (14 - viento * 0.3), cy + 22,
-                             cx - cara * 6, cy + 8, fill=pelo, outline="", tags=tag)
-        elif estilo == "melena":
-            for k in range(3):
-                c.create_polygon(cx - cara * (4 + k * 5), cy - 12 + k * 5,
-                                 cx - cara * (24 + k * 3 - viento * 0.4), cy - 6 + k * 9 + vuelo,
-                                 cx - cara * (6 + k * 5), cy + 2 + k * 5, fill=pelo, outline="", tags=tag)
-        if estilo == "rizos":                                                   # el pelo rizado rodea la cabeza
-            c.create_oval(cx - r - 6, cy - r - 8, cx + r + 6, cy + r - 2, fill=pelo, outline=CONTORNO, width=2,
-                          tags=tag)
-        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=piel, outline=CONTORNO, width=2, tags=tag)
-        if "barba" in acc:
-            c.create_oval(cx - r * 0.7 + cara * 2, cy + 2, cx + r * 0.7 + cara * 2, cy + r + 6,
-                          fill=pelo, outline="", tags=tag)
-        if estilo == "gorro":
-            c.create_arc(cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, start=0, extent=180, fill=acento,
-                         outline="", style="chord", tags=tag)
-            c.create_oval(cx - 5, cy - r - 8, cx + 5, cy - r + 2, fill=pelo, outline="", tags=tag)
-        elif estilo != "calvo":
-            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=0, extent=180, fill=pelo,
-                         outline="", style="chord", tags=tag)
-        if estilo == "cresta":                                                  # una cresta de llamas
-            for k, dx in enumerate((-9, -3, 3, 9)):
-                c.create_polygon(cx + dx - 4, cy - 9, cx + dx + cara * 2, cy - 22 - (k % 2) * 10, cx + dx + 4, cy - 9,
-                                 fill=pelo, outline="", tags=tag)
-        if estilo == "pinchos":
-            for dx in (-8, 0, 8):
-                c.create_polygon(cx + dx - 5, cy - 9, cx + dx, cy - 26, cx + dx + 5, cy - 9,
-                                 fill=pelo, outline="", tags=tag)
-        elif estilo == "mono":
-            c.create_oval(cx - 6, cy - r - 10, cx + 6, cy - r + 2, fill=pelo, outline="", tags=tag)
-        if "mascara" in acc:                                                    # tapa la mitad de abajo
-            c.create_arc(cx - r, cy - r, cx + r, cy + r, start=180, extent=180, fill="#1d1d2e",
-                         outline="", style="chord", tags=tag)
-        if "cinta" in acc:                                                      # la cinta de la cabeza y sus colas
-            for dy in (0, 5):
-                c.create_line(cx - cara * 11, cy - 5, cx - cara * 26, cy - 3 + dy + vuelo, width=3,
-                              fill=acento, tags=tag)
-            c.create_line(cx - r + 1, cy - 5, cx + r - 1, cy - 5, width=4, fill=acento, tags=tag)
-        if "gafas" in acc:
-            c.create_line(cx - r, cy - 7, cx + r, cy - 7, width=2, fill=CONTORNO, tags=tag)
-            for dx in (-6, 6):
-                c.create_oval(cx + dx - 5, cy - 12, cx + dx + 5, cy - 3, fill="#9be7ff", outline=CONTORNO,
-                              width=2, tags=tag)
-        ox, oy = cx + cara * 6, cy + 1
-        if l.estado in ("caido", "ko"):                                         # ojos de "X"
-            c.create_line(ox - 3, oy - 3, ox + 3, oy + 3, ox, oy, ox - 3, oy + 3, ox + 3, oy - 3, width=2, tags=tag)
-        else:
-            if "mascara" in acc:                                                # el ojo se ve sobre la máscara
-                c.create_oval(ox - 4, oy - 3, ox + 4, oy + 2, fill="#ffffff", outline="", tags=tag)
-            c.create_oval(ox - 2, oy - 2, ox + 2, oy + 2, fill="#111111", outline="", tags=tag)
-        if l.estado in ("golpeado", "caido", "ko") and not l.en_bloqueo:
-            c.create_oval(cx + cara * 6 - 3, cy + 6, cx + cara * 6 + 3, cy + 11, fill="#401010", outline="", tags=tag)
-        pierna(p["pie_f"])
-        brazo(p["mano_f"])
+        PintorLuchador(self.canvas, l, tag).dibujar()
 
     def dibujar_bola(self, b):
         """Cada especial tiene su forma: chispa, llama, luna, estrella, roca o remolino."""
@@ -2350,86 +3136,183 @@ class Juego:
         k = ef["t"] / ef.get("dur", 12)
         x, y = ef["x"], ef["y"]
         tipo = ef["tipo"]
-        if tipo == "golpe":
-            r1 = 10 + 26 * k
-            puntos = []
-            for i in range(16):
-                ang = i * math.pi / 8 + ef["rot"]
-                r = r1 if i % 2 == 0 else r1 * 0.45
-                puntos += [x + math.cos(ang) * r, y + math.sin(ang) * r]
-            c.create_polygon(puntos, fill=mezclar("#ffffff", ORO, k), outline="", tags="d")
+        if tipo in ("golpe", "choque"):
+            self.chispa(x, y, k, ef["rot"], ORO if tipo == "golpe" else "#9be7ff")
+        elif tipo == "bloqueo":
+            self.escudo(x, y, k)
+        elif tipo == "polvo":
+            self.polvo(x, y, k, ef.get("grande", False))
         elif tipo == "onda":                                                    # el terremoto: pico de suelo que avanza
             s, largo = ef["cara"], 200 * k
             c.create_polygon(x, SUELO, x + s * largo * 0.45, SUELO - 34 * (1 - k), x + s * largo, SUELO,
-                             fill=mezclar("#ffe9b0", "#6b5a52", k), outline="", tags="d")
-            c.create_oval(x + s * largo - 12, SUELO - 14, x + s * largo + 12, SUELO + 2, fill="#cfc2b4",
-                          outline="", stipple="gray50", tags="d")
+                             fill=mezclar("#ffe9b0", "#6b5a52", k), outline=CONTORNO, tags="d")
+            for i in range(3):                                                  # piedras que saltan
+                px = x + s * largo * (0.5 + i * 0.22)
+                py = SUELO - 30 * math.sin(math.pi * k) * (1 - i * 0.25) - 6
+                c.create_rectangle(px - 4, py - 4, px + 4, py + 4, fill="#8a7a6a", outline=CONTORNO, tags="d")
         elif tipo == "humo":
-            r = 16 + 22 * k
-            c.create_oval(x - r, y - r, x + r, y + r, fill=mezclar("#dfe0f0", "#2a2c3a", k), outline="",
-                          stipple="gray50", tags="d")
+            for dx, dy, t in ((0, 0, 1.0), (-14, 10, 0.7), (14, 8, 0.8)):
+                r = (16 + 22 * k) * t
+                c.create_oval(x + dx * (1 + k) - r, y + dy - r, x + dx * (1 + k) + r, y + dy + r,
+                              fill=mezclar("#dfe0f0", "#2a2c3a", k), outline="", stipple="gray50", tags="d")
         elif tipo == "anillo":
             r = 24 + 60 * k
             c.create_oval(x - r, y - r * 0.8, x + r, y + r * 0.8, outline="#ffffff", width=max(1, 5 - int(4 * k)),
                           tags="d")
+            c.create_oval(x - r * 0.7, y - r * 0.56, x + r * 0.7, y + r * 0.56, outline="#9be7ff", width=1, tags="d")
         elif tipo == "vel":                                                     # rayas de velocidad
             s = ef["cara"]
-            for i in range(3):
-                yy = y - 30 + i * 34
-                c.create_line(x - s * (10 + 40 * k), yy, x - s * (50 + 40 * k), yy, width=3, fill="#ffffff", tags="d")
+            for i in range(4):
+                yy = y - 40 + i * 28
+                c.create_line(x - s * (10 + 40 * k), yy, x - s * (50 + 40 * k + i * 6), yy, width=3,
+                              fill="#ffffff", capstyle="round", tags="d")
         elif tipo == "contra":
             r = 22 + 44 * k
             c.create_oval(x - r, y - r, x + r, y + r, outline=ORO, width=4, tags="d")
             c.create_oval(x - r * 0.6, y - r * 0.6, x + r * 0.6, y + r * 0.6, outline="#ffffff", width=2, tags="d")
-        else:                                                                   # bloqueo o choque de bolas
-            r = 8 + 20 * k
-            c.create_oval(x - r, y - r, x + r, y + r, outline="#7fd0ff" if tipo == "bloqueo" else "#ffffff",
-                          width=3, tags="d")
+            c.create_polygon(estrella(x, y, 18 * (1 - k) + 4, 6, 4, 0.4), fill=ORO, outline="", tags="d")
 
-    def dibujar_hud(self):
+    def chispa(self, x, y, k, giro, color):
+        """El destello de un golpe: rayos que salen disparados y una estrella que crece."""
         c = self.canvas
+        for i in range(8):
+            a = giro * 6 + i * math.pi / 4
+            r0, r1 = 12 + 34 * k, 24 + 52 * k
+            c.create_line(x + math.cos(a) * r0, y + math.sin(a) * r0, x + math.cos(a) * r1, y + math.sin(a) * r1,
+                          width=max(1, int(4 - 3 * k)), fill=claro(color, 0.4), capstyle="round", tags="d")
+        c.create_polygon(estrella(x, y, 10 + 26 * k, 4.5 + 12 * k, 8, giro), fill=mezclar("#ffffff", color, k),
+                         outline="", tags="d")
+        if k < 0.4:
+            c.create_oval(x - 9, y - 9, x + 9, y + 9, fill="#ffffff", outline="", tags="d")
+
+    def escudo(self, x, y, k):
+        """Un hexágono azul: el golpe se ha bloqueado."""
+        r = 14 + 18 * k
+        for rr, ancho, col in ((r, 3, "#7fd0ff"), (r * 0.6, 1, "#ffffff")):
+            pts = []
+            for i in range(6):
+                a = i * math.pi / 3 + math.pi / 6
+                pts += [x + math.cos(a) * rr * 0.8, y + math.sin(a) * rr * 1.1]
+            self.canvas.create_polygon(pts, fill="", outline=col, width=ancho, tags="d")
+
+    def polvo(self, x, y, k, grande):
+        """Nubecillas de polvo a los dos lados de los pies."""
+        g = 1.5 if grande else 1.0
+        col = mezclar("#e0d8cc", "#8a8070", k)
+        for s in (-1, 1):
+            for i in range(3):
+                ox = x + s * (10 + 40 * k * g + i * 12 * g)
+                r = (5 + 8 * k - i * 1.5) * g
+                self.canvas.create_oval(ox - r, y - r * 0.8 - i * 3, ox + r, y + r * 0.6 - i * 3, fill=col,
+                                        outline="", stipple="gray50", tags="d")
+
+    # ---------------------------------------------------------- marcador de arriba
+    def dibujar_hud(self):
         cb = self.combate
         for j in (0, 1):
-            l = cb.lu[j]
-            # la barra de vida: pegada al centro, se va acortando hacia el borde
-            ancho = 400
-            sentido = -1 if j == 0 else 1
-            ini = 440 if j == 0 else 520
-            borde = ini + sentido * ancho
-            c.create_rectangle(min(ini, borde) - 3, 27, max(ini, borde) + 3, 53, fill="#0c0d14", outline="white",
-                               width=2, tags="d")
-            for valor, color in ((l.vida_vis, "#ff8a3d"), (l.vida, color_vida(l.vida / VIDA))):
-                fin = ini + sentido * ancho * valor / VIDA
-                if valor > 0:
-                    c.create_rectangle(min(ini, fin), 30, max(ini, fin), 50, fill=color, outline="", tags="d")
-            c.create_text(40 if j == 0 else 920, 14, text=cb.nombres[j], anchor="w" if j == 0 else "e",
-                          fill="white", font=(FUENTE, 13, "bold"), tags="d")
-            # la barra de energía (especial)
-            ini_e = 40 if j == 0 else 920
-            fin_e = ini_e + (160 if j == 0 else -160)
-            c.create_rectangle(min(ini_e, fin_e), 58, max(ini_e, fin_e), 68, fill="#0c0d14", outline=APAGADO, tags="d")
-            lleno = ini_e + (1 if j == 0 else -1) * 160 * l.energia / 100
-            costes = [l.ataques["esp1"]["coste"], l.ataques["esp2"]["coste"]]
-            listo = l.energia >= min(costes)
-            c.create_rectangle(min(ini_e, lleno), 60, max(ini_e, lleno), 66,
-                               fill=ORO if listo else "#3a7bd5", outline="", tags="d")
-            for coste in costes:                                # una raya blanca por cada especial
-                marca = ini_e + (1 if j == 0 else -1) * 160 * coste / 100
-                c.create_line(marca, 57, marca, 69, fill="white", tags="d")
-            e1, e2 = l.ataques["esp1"], l.ataques["esp2"]
-            c.create_text(ini_e, 84, text=f"{e1['nombre']}  /  agachado: {e2['nombre']}", anchor="w" if j == 0 else "e",
-                          fill="#c3c8de", font=(FUENTE, 9), tags="d")
-            # rondas ganadas
-            for i in range(cb.rondas):
-                cx = (428 - i * 24) if j == 0 else (532 + i * 24)
-                c.create_oval(cx - 8, 62, cx + 8, 78, fill=ORO if i < cb.victorias[j] else "#0c0d14",
-                              outline="white", width=2, tags="d")
+            self.hud_jugador(cb, j)
         if self.modo == "infinito":
-            c.create_text(480, 96, text=f"Racha {self.racha}  ·  Récord {self.datos['infinito']['mejor']}", fill=ORO,
-                          font=(FUENTE, 12, "bold"), tags="d")
-        seg = cb.segundos()
-        c.create_rectangle(448, 22, 512, 62, fill="#0c0d14", outline="white", width=2, tags="d")
-        c.create_text(480, 42, text=str(seg), fill=ROJO if seg <= 10 else "white", font=(FUENTE, 24, "bold"), tags="d")
+            self.canvas.create_text(480, 100, text=f"Racha {self.racha}  ·  Récord {self.datos['infinito']['mejor']}",
+                                    fill=ORO, font=(FUENTE, 12, "bold"), tags="d")
+        self.reloj(cb.segundos())
+
+    def hud_jugador(self, cb, j):
+        """Retrato, nombre, vida, energía, especiales y rondas de un luchador (J1 a la izquierda)."""
+        c, l = self.canvas, cb.lu[j]
+
+        def X(d):                                       # distancia desde su borde de la pantalla
+            return d if j == 0 else ANCHO - d
+
+        lado = "w" if j == 0 else "e"
+        self.retrato(X(42), 46, l, 1 if j == 0 else -1)
+        for dx, col in ((1, "#000000"), (0, "white")):
+            c.create_text(X(84) + dx, 13 + dx, text=cb.nombres[j], anchor=lado, fill=col, font=(FUENTE, 13, "bold"),
+                          tags="d")
+        c.create_polygon(X(76), 24, X(444), 24, X(436), 52, X(68), 52, fill="#0c0d14", outline="white", width=2,
+                         tags="d")
+        largo, x0 = 352, X(82)
+        for valor, color in ((l.vida_vis, "#ff8a3d"), (l.vida, color_vida(l.vida / VIDA))):
+            if valor > 0:
+                fin = X(82 + largo * valor / VIDA)
+                c.create_rectangle(min(x0, fin), 28, max(x0, fin), 48, fill=color, outline="", tags="d")
+        if l.vida > 0:                                  # brillo de la barra
+            fin = X(82 + largo * l.vida / VIDA)
+            c.create_rectangle(min(x0, fin), 29, max(x0, fin), 34, fill=claro(color_vida(l.vida / VIDA), 0.45),
+                               outline="", tags="d")
+        for q in range(1, 5):
+            xq = X(82 + largo * q / 5)
+            c.create_line(xq, 28, xq, 48, fill="#0c0d14", tags="d")
+        self.hud_energia(l, X)
+        e1, e2 = l.ataques["esp1"], l.ataques["esp2"]
+        for dx, col in ((1, "#000000"), (0, "#e6e9f5")):
+            c.create_text(X(80) + dx, 84 + dx, text=f"{e1['nombre']}  /  agachado: {e2['nombre']}", anchor=lado,
+                          fill=col, font=(FUENTE, 9, "bold"), tags="d")
+        for i in range(cb.rondas):                     # rondas ganadas
+            cx = X(430 - i * 22)
+            gana = i < cb.victorias[j]
+            c.create_oval(cx - 8, 58, cx + 8, 74, fill=ORO if gana else "#0c0d14", outline="white", width=2, tags="d")
+            if gana:
+                c.create_oval(cx - 4, 61, cx + 1, 66, fill="#fff3b0", outline="", tags="d")
+
+    def hud_energia(self, l, X):
+        c = self.canvas
+        ini, largo = 80, 190
+        c.create_polygon(X(ini), 57, X(ini + largo + 6), 57, X(ini + largo), 69, X(ini - 6), 69, fill="#0c0d14",
+                         outline=APAGADO, tags="d")
+        costes = [l.ataques["esp1"]["coste"], l.ataques["esp2"]["coste"]]
+        col = ORO if l.energia >= min(costes) else "#3a7bd5"
+        if l.energia > 0:
+            x0, fin = X(ini), X(ini + largo * l.energia / 100)
+            c.create_rectangle(min(x0, fin), 59, max(x0, fin), 67, fill=col, outline="", tags="d")
+            c.create_rectangle(min(x0, fin), 59, max(x0, fin), 61, fill=claro(col, 0.5), outline="", tags="d")
+        for coste in costes:                            # una raya blanca por cada especial
+            m = X(ini + largo * coste / 100)
+            c.create_line(m, 55, m, 71, fill="white", width=2, tags="d")
+
+    def retrato(self, x, y, l, k):
+        """La cara del luchador en un círculo, mirando hacia el centro."""
+        c, pj, pal = self.canvas, l.pj, l.paleta
+        c.create_oval(x - 31, y - 31, x + 31, y + 31, fill=oscuro(pal["traje"], 0.45), outline=ORO, width=3, tags="d")
+        c.create_oval(x - 25, y - 25, x + 25, y + 25, fill=oscuro(pal["traje"], 0.2), outline="", tags="d")
+        hx, hy, r = x + k * 2, y + 4, 15
+        estilo = pj["pelo"]
+        if estilo == "rizos":
+            c.create_oval(hx - r - 5, hy - r - 6, hx + r + 5, hy + r - 2, fill=pal["pelo"], outline=CONTORNO, tags="d")
+        c.create_oval(hx - r, hy - r, hx + r, hy + r, fill=pal["piel"], outline=CONTORNO, width=2, tags="d")
+        if estilo in ("gorro", "calvo"):
+            if estilo == "gorro":
+                c.create_arc(hx - r, hy - r, hx + r, hy + r, start=0, extent=180, style="chord", fill=pal["acento"],
+                             outline=CONTORNO, tags="d")
+        else:
+            c.create_arc(hx - r, hy - r, hx + r, hy + r, start=0, extent=180, style="chord", fill=pal["pelo"],
+                         outline="", tags="d")
+        if estilo in ("pinchos", "cresta"):
+            for dx in (-7, 0, 7):
+                c.create_polygon(hx + dx - 4, hy - 8, hx + dx + k * 2, hy - 24, hx + dx + 4, hy - 8, fill=pal["pelo"],
+                                 outline=CONTORNO, tags="d")
+        if "mascara" in pj["acc"]:
+            c.create_arc(hx - r, hy - r, hx + r, hy + r, start=180, extent=180, style="chord", fill="#1d1d2e",
+                         outline="", tags="d")
+        if "cinta" in pj["acc"]:
+            c.create_line(hx - r + 1, hy - 5, hx + r - 1, hy - 5, width=4, fill=pal["acento"], tags="d")
+        ox = hx + k * 6
+        if l.vida <= 0:
+            c.create_line(ox - 3, hy - 3, ox + 3, hy + 3, width=2, fill=CONTORNO, tags="d")
+            c.create_line(ox - 3, hy + 3, ox + 3, hy - 3, width=2, fill=CONTORNO, tags="d")
+        else:
+            c.create_oval(ox - 3, hy - 3, ox + 3, hy + 3, fill="#ffffff", outline=CONTORNO, tags="d")
+            c.create_oval(ox + k - 1.5, hy - 1.5, ox + k + 1.5, hy + 1.5, fill="#16161e", outline="", tags="d")
+
+    def reloj(self, seg):
+        c = self.canvas
+        pts = []
+        for i in range(8):
+            a = math.pi / 8 + i * math.pi / 4
+            pts += [480 + math.cos(a) * 34, 42 + math.sin(a) * 34]
+        c.create_polygon(pts, fill="#0c0d14", outline=ORO, width=3, tags="d")
+        fuente = (FUENTE, 26, "bold")
+        c.create_text(481, 44, text=str(seg), fill="#000000", font=fuente, tags="d")
+        c.create_text(480, 42, text=str(seg), fill=ROJO if seg <= 10 else "white", font=fuente, tags="d")
 
     def dibujar_fase(self):
         cb = self.combate
@@ -2437,11 +3320,11 @@ class Juego:
         if cb.fase == "intro":
             if cb.t_fase < 85:
                 if self.modo == "infinito":
-                    self.titulo(480, 230, f"PELEA {self.racha + 1}", "white", 64, "d")
+                    self.titulo(480, 230, f"PELEA {self.racha + 1}", "#ffffff", 64, "d")
                     c.create_text(480, 290, text=f"{self.pjs[1]['nombre']}  ·  {FONDOS[self.inf_fondo]['nombre']}",
                                   fill="white", font=(FUENTE, 16, "bold"), tags="d")
                 else:
-                    self.titulo(480, 230, f"RONDA {cb.ronda}", "white", 64, "d")
+                    self.titulo(480, 230, f"RONDA {cb.ronda}", "#ffffff", 64, "d")
                 if self.modo == "historia":
                     ep = EPISODIOS[self.gi]
                     c.create_text(480, 290, text=f"Capítulo {ep['cap'] + 1} · Episodio {ep['num']}: {ep['titulo']}",
