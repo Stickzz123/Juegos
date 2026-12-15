@@ -34,6 +34,7 @@ ANCHO, ALTO, FPS = 960, 544, 60
 T = 32                       # lado de una baldosa
 FILAS = 17                   # filas de un nivel (17 * 32 = 544 = ALTO)
 ANCHO_TROZO = 16             # columnas de un trozo de nivel
+# todos los personajes miden y valen lo mismo: solo cambia cómo se ven y cómo se mueven
 
 # física del personaje (por paso de 1/60 s)
 GRAV = 0.58
@@ -58,16 +59,18 @@ NEGRO, BLANCO = "#14121f", "#ffffff"
 
 # ============================================================== DATOS: personajes
 PERSONAJES = [
-    dict(id="salman", nombre="Salman", forma="redondo", cuerpo="#f6c453", barriga="#fff0b8",
-         bufanda="#e4572e", vel=1.0, salto=1.0, planeo=1.0, fuerza=1.0, desc="El equilibrado"),
-    dict(id="pimienta", nombre="Pimienta", forma="gato", cuerpo="#8a77a0", barriga="#e0d6ee",
-         bufanda="#2fc4a4", vel=1.12, salto=1.0, planeo=0.9, fuerza=0.9, desc="Veloz como el viento"),
-    dict(id="nubi", nombre="Nubi", forma="nube", cuerpo="#cfe8ff", barriga="#ffffff",
-         bufanda="#4f97ea", vel=0.95, salto=1.0, planeo=1.6, fuerza=0.9, desc="Planea muy lejos"),
-    dict(id="bolt", nombre="Bolt", forma="robot", cuerpo="#9aa5b1", barriga="#dde3ea",
-         bufanda="#f2a33a", vel=0.95, salto=0.96, planeo=0.9, fuerza=1.45, desc="Puñetazos de hierro"),
-    dict(id="fresa", nombre="Fresa", forma="fresa", cuerpo="#e8546a", barriga="#ffd0d8",
-         bufanda="#62b857", vel=1.0, salto=1.12, planeo=1.0, fuerza=1.0, desc="Salta más alto"),
+    dict(id="salman", nombre="Salman", forma="salamandra", cuerpo="#6fcf5a", barriga="#f6efb8", bufanda="#ff9a3c",
+         desc="Salamandra aventurera", salto="Cola en espiral", planeo="Alas de lagarto",
+         golpe="Puño de fuego"),
+    dict(id="pimienta", nombre="Pimienta", forma="gata", cuerpo="#5b4a7a", barriga="#efe6f7", bufanda="#2fc4a4",
+         desc="Gata ninja", salto="Voltereta", planeo="Paraguas de papel", golpe="Zarpazo"),
+    dict(id="nubi", nombre="Nubi", forma="nube", cuerpo="#f6faff", barriga="#ffffff", bufanda="#4f97ea",
+         desc="Nubecilla juguetona", salto="Rebote elástico", planeo="Se hincha y flota",
+         golpe="Ráfaga de viento"),
+    dict(id="bolt", nombre="Bolt", forma="robot", cuerpo="#9fb0bf", barriga="#dde6ee", bufanda="#f2a33a",
+         desc="Robot de taller", salto="Propulsores", planeo="Mochila cohete", golpe="Puño cohete"),
+    dict(id="fresa", nombre="Fresa", forma="fresa", cuerpo="#e8546a", barriga="#ffd8c0", bufanda="#62b857",
+         desc="Fresita valiente", salto="Lluvia de pétalos", planeo="Diente de león", golpe="Guante de hoja"),
 ]
 PERSONAJE_IDS = [p["id"] for p in PERSONAJES]
 
@@ -146,11 +149,27 @@ TROZOS = {
     "pinchos_plat": _tr(3, ["", "", "     oo  oo", "     ==  ==", "    ^^^^^^^^"]),
     "foso_volador": _tr(3, ["", "", "      ooo", "       f", ""], [(5, 6)]),
     "tropa": _tr(3, ["", "", "    ooo  ooo", "        f", "  e    e     e"]),
+    # --- trozos nuevos
+    "pareja": _tr(0, ["", "", "     ooo   ooo", "", "    e       e"]),
+    "escalera": _tr(1, ["", "", "       oo", "     ######", "   ##########", " ##############"]),
+    "islas": _tr(2, ["", "", "    ooo ooo", "", "     ==  ==", ""], [(3, 10)]),
+    "tunel": _tr(2, ["", "", "      o  o", "     ######", "     ######", "      o  o"]),
+    "plat_enemigos": _tr(2, ["", "      ooooo", "", "    e    e", "  ===========", "  o  o  o"]),
+    "pozo_jaula": _tr(1, ["", "", "             G", "            ===", "", "", "       ====", "        o", "", "  ===", "   o"]),
+    "islas_jaula": _tr(2, ["", "        G", "       ====", "", "    ==    ==", ""], [(2, 12)]),
+    "puente_voladores": _tr(3, ["", "", "    f      f", "  ooo  ooo  ooo", "", ""], [(3, 3), (9, 3)]),
 }
-TROZOS_JAULA = ["plat_g", "resorte", "torre"]
+TROZOS_JAULA = ["plat_g", "resorte", "torre", "pozo_jaula", "islas_jaula"]
+# cada capítulo repite más unos trozos para que se note su estilo
+TEMAS = {
+    "bosque": ["colina", "escalera", "enemigo", "pareja"],
+    "desierto": ["pinchos", "foso", "tunel", "fosos_rapidos"],
+    "cumbres": ["islas", "escalera", "pilares", "foso_ancho"],
+    "taller": ["voladores", "plat_enemigos", "tropa", "puente_voladores"],
+}
 TROZOS_ESPECIALES = {"inicio", "fin", "control"} | set(TROZOS_JAULA)
 TROZOS_RITMO = ["llano", "enemigo", "foso", "colina", "muro", "fila_enemigos", "pinchos",
-                "fosos_rapidos", "voladores", "pilares"]
+                "fosos_rapidos", "voladores", "pilares", "islas"]
 
 # jefes: nombre, ancho, alto, vida
 JEFES = [
@@ -393,19 +412,24 @@ def elegir(rng, nombres, evitar):
 
 
 def nivel_normal(cap_i, k):
-    """Un nivel hecho con trozos; la semilla fija hace que sea siempre el mismo."""
+    """Un nivel hecho con trozos; la semilla fija hace que sea siempre el mismo.
+    Empieza fácil y va subiendo la dificultad; cada capítulo repite sus trozos de siempre."""
     rng = random.Random(CAPITULOS[cap_i]["semillas"][k])
     dif = min(4, cap_i + k)
-    cuerpo = 7 + dif
+    cuerpo = 8 + dif
     jaulas_en = {cuerpo // 4, cuerpo // 2, (3 * cuerpo) // 4}
-    comunes = [n for n, (d, _) in TROZOS.items() if d <= dif and n not in TROZOS_ESPECIALES]
-    de_jaula = [n for n in TROZOS_JAULA if TROZOS[n][0] <= dif]
+    controles_en = {cuerpo // 2 + 1} | ({cuerpo // 4 + 1} if dif >= 2 else set())
+    tema = TEMAS[CAPITULOS[cap_i]["id"]]
     secuencia, ultimo = ["inicio"], None
     for i in range(cuerpo):
+        limite = min(dif, round(dif * (i + 1) / cuerpo))
+        comunes = [n for n, (d, _) in TROZOS.items() if d <= limite and n not in TROZOS_ESPECIALES]
+        comunes += [n for n in tema if TROZOS[n][0] <= limite] * 2
+        de_jaula = [n for n in TROZOS_JAULA if TROZOS[n][0] <= max(limite, 1)]
         n = elegir(rng, de_jaula if i in jaulas_en else comunes, ultimo)
         secuencia.append(n)
         ultimo = n
-        if i == cuerpo // 2 + 1:
+        if i in controles_en:
             secuencia.append("control")
     secuencia.append("fin")
     return Nivel(componer([TROZOS[n][1] for n in secuencia]))
@@ -559,7 +583,7 @@ class Jugador:
         """Zona del puñetazo (solo mientras golpea)."""
         if self.golpe <= 0:
             return None
-        alc = (44 if self.golpe_tipo == 1 else 150) * self.pj["fuerza"]
+        alc = 44 if self.golpe_tipo == 1 else 150
         y = self.y + 3
         if self.desliz > 0:
             y = self.y
@@ -908,7 +932,6 @@ class Mundo:
         if j.estado == "burbuja":
             self.mover_burbuja(j, nuevo)
             return
-        pj = j.pj
         if self.modo == "galeria":
             j.hp, j.inv = 3, 0
         for nombre in ("inv", "cd", "bloqueo", "golpe", "caer_t"):
@@ -936,7 +959,7 @@ class Mundo:
             j.h = 20
             self.efecto("polvo", j.x + j.w / 2, j.y + j.h, -j.dir, -0.5, 18, "#e8dcc0", 6)
         # movimiento lateral
-        vmax = (self.auto or (CORRER if correr else ANDAR)) * (1.0 if self.auto else pj["vel"])
+        vmax = self.auto or (CORRER if correr else ANDAR)
         if j.planeo:
             vmax *= 1.12
         if j.desliz == 0:
@@ -961,7 +984,7 @@ class Mundo:
             if j.desliz > 0:
                 j.desliz = 0
                 self.levantar(j)
-            j.vy = -SALTO * pj["salto"]
+            j.vy = -SALTO
             j.buf = j.coyote = 0
             j.suelo, j.resorte = False, False
             self.efecto("polvo", j.x + j.w / 2, j.y + j.h, 0, -0.4, 16, "#e8dcc0", 5)
@@ -985,7 +1008,7 @@ class Mundo:
             j.vy = 14.0
         elif not j.suelo and j.vy > 0 and "salto" in ent and j.pared == 0 and j.bloqueo == 0:
             j.planeo = True
-            tope = PLANEO_V / pj["planeo"]
+            tope = PLANEO_V
             j.vy = max(tope, j.vy - 1.2) if j.vy > tope else min(tope, j.vy + GRAV * 0.3)
         else:
             j.vy = min(CAIDA_MAX, j.vy + GRAV)
@@ -1357,6 +1380,521 @@ class Mundo:
         self.efectos = [e for e in self.efectos if e[5] > 0]
 
 
+def az(n):
+    """Número 'al azar' (0 a 1) que siempre sale igual para el mismo entero: el paisaje no parpadea."""
+    n = (n * 374761393 + 668265263) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+
+# ============================================================== PERSONAJES: esqueleto y dibujo
+# Todos miden lo mismo (hitbox 22 x 34) y tienen la misma velocidad, salto y fuerza.
+# Cambia su aspecto y su forma de moverse: cómo saltan, cómo planean y cómo pegan.
+class Rig:
+    """Dibuja a un personaje mirando a la derecha con coordenadas propias: u = hacia delante,
+    v = hacia arriba, con los pies en v = 0. Después lo gira y lo voltea según hacia dónde mire."""
+
+    def __init__(self, c, cx, pies, dir, s, sx=1.0, sy=1.0, rot=0.0, pivote=17.0):
+        self.c, self.cx, self.pies, self.dir, self.s = c, cx, pies, dir, s
+        self.sx, self.sy, self.pv = sx, sy, pivote
+        self.cr, self.sr = math.cos(rot), math.sin(rot)
+
+    def p(self, u, v):
+        u *= self.sx
+        v *= self.sy
+        du, dv = u, v - self.pv
+        u2 = du * self.cr + dv * self.sr
+        v2 = -du * self.sr + dv * self.cr + self.pv
+        return self.cx + self.dir * u2 * self.s, self.pies - v2 * self.s
+
+    def poli(self, puntos, color, borde=NEGRO, w=2, suave=False):
+        pts = []
+        for u, v in puntos:
+            pts += self.p(u, v)
+        self.c.create_polygon(*pts, fill=color, outline=borde or "", width=w, smooth=suave, tags="din")
+
+    def elipse(self, u, v, ru, rv, color, borde=NEGRO, w=2, ang=0.0, n=14):
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = []
+        for i in range(n):
+            a = 6.2832 * i / n
+            eu, ev = ru * math.cos(a), rv * math.sin(a)
+            pts.append((u + eu * ca - ev * sa, v + eu * sa + ev * ca))
+        self.poli(pts, color, borde, w)
+
+    def union(self, bolas, color, borde):
+        """Varias elipses (u, v, ru, rv) que se funden en una sola silueta (nubes, cabezas)."""
+        for u, v, ru, rv in bolas:
+            self.elipse(u, v, ru, rv, color, borde, 2)
+        for u, v, ru, rv in bolas:
+            self.elipse(u, v, ru - 0.9, rv - 0.9, color, None)
+
+    def caja(self, u, v, mw, mh, ang, color, borde=NEGRO, w=2, ch=1.6):
+        """Rectángulo con las esquinas cortadas, de medio ancho mw y medio alto mh."""
+        base = [(-mw + ch, -mh), (mw - ch, -mh), (mw, -mh + ch), (mw, mh - ch), (mw - ch, mh), (-mw + ch, mh),
+                (-mw, mh - ch), (-mw, -mh + ch)]
+        ca, sa = math.cos(ang), math.sin(ang)
+        self.poli([(u + a * ca - b * sa, v + a * sa + b * ca) for a, b in base], color, borde, w)
+
+    def linea(self, p0, p1, grosor, color, borde=NEGRO):
+        x0, y0 = self.p(*p0)
+        x1, y1 = self.p(*p1)
+        g = grosor * self.s
+        if borde:
+            self.c.create_line(x0, y0, x1, y1, fill=borde, width=g + 3, capstyle="round", tags="din")
+        self.c.create_line(x0, y0, x1, y1, fill=color, width=g, capstyle="round", tags="din")
+
+    def curva(self, puntos, grosor, color):
+        pts = []
+        for u, v in puntos:
+            pts += self.p(u, v)
+        self.c.create_line(*pts, fill=color, width=grosor * self.s, tags="din")
+
+    def cinta(self, centro, ancho0, ancho1, color, borde=NEGRO):
+        """Tira que se afina (colas, bufandas): lista de puntos (u, v) del centro."""
+        n = len(centro)
+        arriba, abajo = [], []
+        for i, (u, v) in enumerate(centro):
+            w = ancho0 + (ancho1 - ancho0) * i / max(1, n - 1)
+            arriba.append((u, v + w))
+            abajo.append((u, v - w))
+        self.poli(arriba + abajo[::-1], color, borde, 2, True)
+
+
+def pose(j, t, forzar=None, quien=""):
+    """Postura del cuerpo según lo que hace el jugador. Ángulos: 0 = hacia abajo, + = hacia delante.
+    'pies' son los dos pies (delante, detrás) como (u, v)."""
+    d = dict(est="quieto", lean=0.0, rot=0.0, bob=0.0, sx=1.0, sy=1.0, ojos="normal", puno=None, carga=0,
+             pies=[(2.8, 0.0), (-2.8, 0.0)], brazo=(-0.2, 0.2), ritmo=0.0)
+    vx = abs(j.vx) if j else 0.0
+    est = forzar
+    if est is None:
+        est = "quieto"
+        if j is not None:
+            if j.inv > 88 and j.estado == "vivo":
+                est = "herido"
+            elif j.pic:
+                est = "picado"
+            elif j.desliz > 0:
+                est = "deslizar"
+            elif j.golpe > 0:
+                est = "golpe"
+            elif j.planeo:
+                est = "planeo"
+            elif j.pared and not j.suelo:
+                est = "pared"
+            elif not j.suelo:
+                est = "sube" if j.vy < -0.5 else "cae"
+            elif vx > 0.8:
+                est = "corre"
+    d["est"] = est
+    ph = t * (0.28 + vx * 0.045)
+    d["ritmo"] = ph
+    resp = math.sin(t * 0.08)
+    if est == "quieto":
+        d.update(bob=resp * 0.8, brazo=(-0.2 + resp * 0.06, 0.2 - resp * 0.06))
+    elif est == "corre":
+        s1, c1 = math.sin(ph), math.cos(ph)
+        d.update(lean=0.24, bob=abs(s1) * 1.6, brazo=(-s1 * 0.95, s1 * 0.95),
+                 pies=[(s1 * 7.0, max(0.0, c1) * 4.0), (-s1 * 7.0, max(0.0, -c1) * 4.0)])
+    elif est == "sube":
+        d.update(lean=0.1, sy=1.06, sx=0.95, brazo=(2.3, 2.0), pies=[(5.0, 6.0), (-3.0, 4.0)])
+    elif est == "cae":
+        d.update(brazo=(1.4, -1.2), pies=[(4.0, 0.5), (-4.0, 1.5)])
+    elif est == "planeo":
+        sw = math.sin(t * 0.1)
+        d.update(bob=math.sin(t * 0.12) * 0.7, brazo=(2.8, 2.8), pies=[(1.6 + sw, 1.0), (-1.6 + sw, 2.4)])
+    elif est == "golpe":
+        d.update(lean=0.28, brazo=(-1.0, 1.57), pies=[(6.0, 0.0), (-5.0, 0.0)])
+    elif est == "deslizar":
+        d.update(lean=-0.9, bob=-5.0, brazo=(-1.3, -0.6), pies=[(12.0, 1.5), (8.0, 0.3)])
+    elif est == "pared":
+        d.update(brazo=(2.7, 2.5), pies=[(3.0, 1.0), (1.5, 4.0)])
+    elif est == "picado":
+        d.update(sy=0.94, sx=1.06, brazo=(2.9, 2.5), pies=[(3.0, 5.0), (-3.0, 5.0)])
+    elif est == "herido":
+        d.update(lean=-0.35, brazo=(-2.1, 2.1), pies=[(5.0, 2.0), (-5.0, 3.0)], ojos="x")
+    if est == "golpe":
+        if j is not None and j.golpe > 0:
+            zona = j.rect_golpe()
+            total = 12 if j.golpe_tipo == 1 else 20
+            prog = min(1.0, (total - j.golpe) / 5.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
+            d["puno"] = (8.0 + zona[2] * max(0.25, prog), j.golpe_tipo)
+        else:
+            d["puno"] = (24.0, 1)
+    if j is not None and j.carga > 14 and est in ("quieto", "corre", "cae", "sube"):
+        d["brazo"] = (d["brazo"][0], -1.35)
+        d["carga"] = j.carga
+    # ---- cada personaje salta, planea y se mueve a su manera
+    if quien == "pimienta" and est == "sube":
+        prog = max(0.0, min(1.0, 1.0 - (-j.vy) / 11.8)) if j is not None else 0.45
+        d["rot"] = prog * 6.2832                              # voltereta
+        d.update(sy=1.0, sx=1.0, pies=[(4.0, 7.0), (-1.0, 7.5)], brazo=(2.0, 1.6))
+    elif quien == "salman" and est == "planeo":
+        d["brazo"] = (-2.3, 2.3)                              # abre las membranas
+    elif quien == "nubi":
+        if est == "sube":
+            d.update(sx=0.86, sy=1.2)
+        elif est == "planeo":
+            d.update(sx=1.18, sy=1.18, brazo=(-1.6, 1.6))     # se hincha
+        elif est == "cae":
+            d.update(sx=1.06, sy=0.94)
+    elif quien == "bolt":
+        if est == "sube":
+            d.update(sx=1.0, sy=1.0, brazo=(0.3, 0.5), pies=[(1.5, 1.0), (-1.5, 1.0)])
+        elif est == "planeo":
+            d["brazo"] = (-0.5, 0.7)
+    elif quien == "fresa" and est == "sube":
+        d["brazo"] = (2.6, 2.6)
+    if d["ojos"] == "normal" and (t // 6) % 27 == 0:
+        d["ojos"] = "cierra"
+    return d
+
+
+def anclas(po):
+    """Puntos del esqueleto: cadera, hombro, cuello, cabeza, pies y manos (delantera, trasera)."""
+    lean = po["lean"]
+    sl, cl = math.sin(lean), math.cos(lean)
+    hip = (0.0, 11.0 + po["bob"])
+    hom = (hip[0] + sl * 7.5, hip[1] + cl * 7.5)
+    cue = (hip[0] + sl * 9.5, hip[1] + cl * 9.5)
+    cab = (hip[0] + sl * 15.5, hip[1] + cl * 15.5)
+    manos = [(hom[0] + math.sin(b) * 10, hom[1] - math.cos(b) * 10) for b in po["brazo"]]
+    if po["puno"]:
+        manos[0] = (hom[0] + po["puno"][0], hom[1] - 0.5)
+    return hip, hom, cue, cab, po["pies"], manos
+
+
+def rodilla(hip, pie):
+    """Rodilla de una pierna de dos huesos (cinemática inversa sencilla)."""
+    L = 6.3
+    dx, dy = pie[0] - hip[0], pie[1] - hip[1]
+    d = max(0.01, math.hypot(dx, dy))
+    if d > 2 * L - 0.2:
+        k = (2 * L - 0.2) / d
+        dx, dy, d = dx * k, dy * k, 2 * L - 0.2
+        pie = (hip[0] + dx, hip[1] + dy)
+    h = math.sqrt(max(0.0, L * L - (d / 2) ** 2))
+    return (hip[0] + dx / 2 - dy / d * h, hip[1] + dy / 2 + dx / d * h), pie
+
+
+def pierna(r, hip, pie, grosor, color, borde=NEGRO):
+    kn, pie = rodilla(hip, pie)
+    r.linea(hip, kn, grosor, color, borde)
+    r.linea(kn, pie, grosor, color, borde)
+    return kn, pie
+
+
+def ojo_cierra(r, po, u, v, ancho=2.4):
+    """Dibuja un ojo cerrado o de herido; devuelve True si ya lo ha dibujado."""
+    if po["ojos"] == "cierra":
+        r.linea((u - ancho, v), (u + ancho, v), 0.8, NEGRO, None)
+        return True
+    if po["ojos"] == "x":
+        r.linea((u - 1.6, v - 1.6), (u + 1.6, v + 1.6), 0.8, NEGRO, None)
+        r.linea((u - 1.6, v + 1.6), (u + 1.6, v - 1.6), 0.8, NEGRO, None)
+        return True
+    return False
+
+
+def llama(r, u, v, largo, t, ancho=2.6):
+    """Llama que apunta hacia atrás (hacia -u)."""
+    f = largo + math.sin(t * 0.9) * 1.8
+    r.poli([(u, v + ancho), (u - f, v), (u, v - ancho)], "#ff9a3c", "#b84a10", 1)
+    r.poli([(u, v + ancho * 0.5), (u - f * 0.6, v), (u, v - ancho * 0.5)], "#ffe36e", None)
+
+
+# ---------------------------------------------------------------- Salman, la salamandra
+def dib_salman(r, po, t, j, pj):
+    V, V2, BAR, NAR = "#6fcf5a", "#4aa83f", "#f6efb8", "#ff9a3c"
+    hip, hom, cue, cab, (pf, pb), (mf, mb) = anclas(po)
+    est, lean = po["est"], po["lean"]
+    mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
+    # cola larga que se mueve sola
+    cen = []
+    for k in range(7):
+        subida = k * 0.9 if est in ("corre", "sube") else (-k * 0.25 if est == "cae" else 0.0)
+        enroll = math.sin(k * 0.55) * 5 * k / 6 if est == "sube" else 0.0       # al saltar se enrosca
+        cen.append((hip[0] - 3 - 4.0 * k + enroll, hip[1] - 1 + math.sin(t * 0.16 - k * 0.8) * (1 + k * 0.45)
+                    + subida + enroll))
+    r.cinta(cen, 3.6, 0.8, V)
+    r.elipse(cen[-1][0], cen[-1][1], 2.2, 2.2, NAR)
+    r.linea(hom, mb, 3.2, V2)
+    r.elipse(mb[0], mb[1], 2.3, 2.3, V2)
+    pierna(r, hip, pb, 3.6, V2)
+    r.elipse(pb[0] + 1.6, pb[1] + 1.2, 3.8, 2.4, V2)
+    pierna(r, hip, pf, 3.6, V)
+    r.elipse(pf[0] + 1.6, pf[1] + 1.2, 3.8, 2.4, V)
+    if est == "planeo":                                       # membranas de lagarto planeador
+        r.poli([mb, hom, mf, (hip[0] + 5, hip[1] - 2), (hip[0] - 5, hip[1] - 2)], NAR, "#b25a14", 2)
+        for m in (mb, mf):
+            r.linea((hom[0], hom[1] - 1), (m[0] * 0.8 + hip[0] * 0.2, m[1] * 0.55 + hip[1] * 0.45), 0.5, "#b25a14", None)
+    r.elipse(mid[0], mid[1], 6.4, 6.9, V, ang=-lean)
+    r.elipse(mid[0] + 2.2, mid[1] - 0.6, 3.6, 5.0, BAR, None, ang=-lean)
+    for i in range(3):                                         # cresta naranja en la espalda
+        v = mid[1] + 3 - i * 3.2
+        r.poli([(mid[0] - 6.0, v + 1.6), (mid[0] - 9.2, v), (mid[0] - 6.0, v - 1.6)], NAR, NEGRO, 1)
+    # cabeza ancha con ojos saltones
+    r.union([(cab[0] + 0.5, cab[1] - 0.5, 9.2, 7.0), (cab[0] + 6.2, cab[1] - 1.6, 4.6, 3.8),
+             (cab[0] - 0.6, cab[1] + 5.0, 3.9, 3.9), (cab[0] + 5.0, cab[1] + 5.0, 3.9, 3.9)], V, NEGRO)
+    r.elipse(cab[0] + 1.6, cab[1] - 2.8, 2.1, 1.3, NAR, None)
+    for u in (-0.6, 5.0):
+        if not ojo_cierra(r, po, cab[0] + u, cab[1] + 5.0, 2.6):
+            r.elipse(cab[0] + u, cab[1] + 5.0, 3.0, 3.0, BLANCO, NEGRO, 1)
+            r.elipse(cab[0] + u + 1.0, cab[1] + 5.0, 1.6, 1.8, NEGRO, None)
+    r.linea((cab[0] + 3.2, cab[1] - 3.6), (cab[0] + 8.6, cab[1] - 3.0), 0.8, NEGRO, None)
+    r.elipse(cab[0] + 9.6, cab[1] - 0.6, 0.8, 0.8, NEGRO, None)
+    # brazo delantero y, si pega, puño de fuego
+    r.linea(hom, mf, 3.4, V)
+    if po["puno"]:
+        dist, tipo = po["puno"]
+        k = 1.6 if tipo == 2 else 1.0
+        llama(r, mf[0] - 2, mf[1], 7 * k, t, 3.0 * k)
+        r.elipse(mf[0], mf[1], 3.8 * k, 3.8 * k, V)
+        for a in (-0.5, 0.0, 0.5):
+            r.elipse(mf[0] + 3.4 * k, mf[1] + a * 4.0 * k, 1.1, 1.1, BAR, None)
+    else:
+        r.elipse(mf[0], mf[1], 2.6, 2.6, V)
+
+
+# ---------------------------------------------------------------- Pimienta, la gata ninja
+def dib_pimienta(r, po, t, j, pj):
+    P, CL, ROSA, BUF, CINTA = "#5b4a7a", "#efe6f7", "#f4a7c0", "#2fc4a4", "#e4463c"
+    hip, hom, cue, cab, (pf, pb), (mf, mb) = anclas(po)
+    est, lean = po["est"], po["lean"]
+    mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
+    vel = abs(j.vx) if j else 0.0
+    # bufanda larga y cola de gata
+    bufa = [(cue[0] - 2.5 - 3.4 * k, cue[1] - 0.5 + math.sin(t * 0.3 - k * 0.7) * (0.8 + k * 0.5) + vel * 0.15 * k)
+            for k in range(9)]
+    r.cinta(bufa, 2.4, 1.2, BUF)
+    cola = [(hip[0] - 4 - 1.8 * k, hip[1] + 1 + k * 1.9 + math.sin(t * 0.1 + k * 0.6) * 1.5) for k in range(7)]
+    r.cinta(cola, 3.2, 2.2, P)
+    r.elipse(cola[-1][0], cola[-1][1] + 1.5, 2.6, 2.6, CL)
+    r.linea(hom, mb, 3.0, P)
+    r.elipse(mb[0], mb[1], 2.3, 2.3, CL)
+    pierna(r, hip, pb, 3.4, P)
+    r.elipse(pb[0] + 1.6, pb[1] + 1.2, 3.6, 2.3, CL)
+    pierna(r, hip, pf, 3.4, P)
+    r.elipse(pf[0] + 1.6, pf[1] + 1.2, 3.6, 2.3, CL)
+    r.elipse(mid[0], mid[1], 6.0, 6.8, P, ang=-lean)
+    r.elipse(mid[0] + 2.0, mid[1] - 0.8, 3.2, 4.6, CL, None, ang=-lean)
+    r.linea((hip[0] - 6.2, hip[1] + 2.4), (hip[0] + 6.2, hip[1] + 2.4), 2.4, CINTA)
+    # orejas puntiagudas
+    r.poli([(cab[0] - 6.4, cab[1] + 4), (cab[0] - 5.4, cab[1] + 12.5), (cab[0] - 0.5, cab[1] + 6.5)], P)
+    r.poli([(cab[0] - 5.2, cab[1] + 5.4), (cab[0] - 4.8, cab[1] + 9.6), (cab[0] - 2.2, cab[1] + 6.6)], ROSA, None)
+    r.poli([(cab[0] + 2.2, cab[1] + 6.5), (cab[0] + 6.6, cab[1] + 12.5), (cab[0] + 8.2, cab[1] + 4)], P)
+    r.poli([(cab[0] + 3.4, cab[1] + 6.8), (cab[0] + 6.4, cab[1] + 10.2), (cab[0] + 7.2, cab[1] + 5.2)], ROSA, None)
+    r.elipse(cab[0] + 0.4, cab[1] - 0.3, 8.6, 7.4, P)
+    r.elipse(cab[0] + 5.8, cab[1] - 2.4, 3.6, 2.6, CL, None)
+    r.poli([(cab[0] + 8.2, cab[1] - 0.8), (cab[0] + 10.0, cab[1] - 1.2), (cab[0] + 9.0, cab[1] - 2.4)], ROSA, NEGRO, 1)
+    for u in (2.0, 6.6):
+        if not ojo_cierra(r, po, cab[0] + u, cab[1] + 1.2, 2.2):
+            r.elipse(cab[0] + u, cab[1] + 1.4, 2.5, 2.0, "#b9f27a", NEGRO, 1)
+            r.elipse(cab[0] + u + 0.3, cab[1] + 1.4, 0.7, 1.7, NEGRO, None)
+    for dv in (-0.3, -1.6):
+        r.linea((cab[0] + 7.5, cab[1] - 2.6 + dv), (cab[0] + 13.0, cab[1] - 2.0 + dv * 2.6), 0.4, "#2b2b3a", None)
+    r.linea((cab[0] - 8.2, cab[1] + 3.6), (cab[0] + 8.8, cab[1] + 3.6), 2.2, CINTA)            # cinta ninja
+    a = math.sin(t * 0.25) * 1.2
+    r.poli([(cab[0] - 8.2, cab[1] + 3.6), (cab[0] - 14.0, cab[1] + 6.0 + a), (cab[0] - 13.0, cab[1] + 3.0 + a)], CINTA, NEGRO, 1)
+    if est == "planeo":                                        # paraguas de papel
+        cx_, cy_ = cab[0] + 0.5, cab[1] + 13.0
+        mid_h = ((mf[0] + mb[0]) / 2, (mf[1] + mb[1]) / 2)
+        r.linea((cx_, cy_), mid_h, 0.9, "#7a5230")
+        for i in range(5):
+            a0, a1 = 3.1416 * i / 5, 3.1416 * (i + 1) / 5
+            pts = [(cx_, cy_ - 1)] + [(cx_ + 14 * math.cos(a0 + (a1 - a0) * q / 3), cy_ + 7.5 * math.sin(a0 + (a1 - a0) * q / 3))
+                                      for q in range(4)]
+            r.poli(pts, CINTA if i % 2 == 0 else "#fff3e0", NEGRO, 1)
+    r.linea(hom, mf, 3.2, P)
+    if po["puno"]:                                             # zarpazo con tres uñas
+        dist, tipo = po["puno"]
+        k = 1.5 if tipo == 2 else 1.0
+        r.elipse(mf[0], mf[1], 3.4 * k, 3.4 * k, CL)
+        for i in (-1, 0, 1):
+            r.linea((mf[0] + 3 * k, mf[1] + i * 3.4 * k - 3.2 * k), (mf[0] + 9 * k, mf[1] + i * 3.4 * k + 3.8 * k),
+                    0.9, BLANCO)
+    else:
+        r.elipse(mf[0], mf[1], 2.5, 2.5, CL)
+
+
+# ---------------------------------------------------------------- Nubi, la nubecilla
+def dib_nubi(r, po, t, j, pj):
+    BORDE, NUBE, SOMBRA, AZ = "#4f7fc0", "#f6faff", "#cfe3fb", "#8fc3ff"
+    hip, hom, cue, cab, (pf, pb), (mf, mb) = anclas(po)
+    est = po["est"]
+    mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
+    if est == "sube":                                           # gotas de lluvia al saltar
+        for i in range(3):
+            v = -2 - ((t * 0.6 + i * 5) % 12)
+            r.poli([(-3 + i * 3.0, v + 3), (-4.2 + i * 3.0, v), (-1.8 + i * 3.0, v)], AZ, BORDE, 1, True)
+    r.linea(hom, mb, 3.2, NUBE, BORDE)
+    r.elipse(mb[0], mb[1], 2.3, 2.3, NUBE, BORDE)
+    for p_, col in ((pb, SOMBA if False else SOMBRA), (pf, NUBE)):
+        kn, pie = rodilla(hip, p_)
+        r.linea(hip, pie, 3.4, col, BORDE)
+        r.elipse(pie[0] + 1.4, pie[1] + 1.2, 3.8, 2.4, AZ, BORDE)
+    r.union([(mid[0], mid[1], 7.4, 6.6), (mid[0] - 5.8, mid[1] + 1.6, 4.4, 4.4), (mid[0] + 5.8, mid[1] + 1.6, 4.4, 4.4),
+             (hip[0], hip[1] + 1.5, 6.2, 4.4),
+             (cab[0], cab[1], 8.6, 7.4), (cab[0] - 6.6, cab[1] - 1.0, 4.8, 4.6), (cab[0] + 6.6, cab[1] - 1.5, 4.8, 4.4),
+             (cab[0] - 3.0, cab[1] + 5.6, 5.0, 4.4), (cab[0] + 3.6, cab[1] + 6.0, 4.6, 4.2)], NUBE, BORDE)
+    r.elipse(mid[0], mid[1] - 4.5, 6.0, 2.4, SOMBRA, None)
+    r.poli([(cab[0] + 0.4, cab[1] + 13.5), (cab[0] - 1.6, cab[1] + 10.8), (cab[0] + 2.4, cab[1] + 10.8)], AZ, BORDE, 1, True)
+    for u in (2.5, 7.2):
+        if not ojo_cierra(r, po, cab[0] + u, cab[1] + 0.8, 1.8):
+            r.elipse(cab[0] + u, cab[1] + 0.8, 1.5, 2.2, NEGRO, None)
+            r.elipse(cab[0] + u + 0.4, cab[1] + 1.6, 0.6, 0.6, BLANCO, None)
+    for u in (1.0, 8.8):
+        r.elipse(cab[0] + u, cab[1] - 2.8, 2.0, 1.2, "#ffb6c8", None)
+    r.curva([(cab[0] + 3.6, cab[1] - 2.2), (cab[0] + 5.2, cab[1] - 3.6), (cab[0] + 6.8, cab[1] - 2.2)], 0.8, "#4a5a7a")
+    if est == "planeo":                                         # se hincha y saca un arcoíris
+        for i, col in enumerate(("#ff6b6b", "#ffd34d", "#6bd6ff")):
+            pts = [(cab[0] + (15 - i * 2.4) * math.cos(a), cab[1] + 10 + (9 - i * 1.7) * math.sin(a))
+                   for a in [3.1416 * q / 10 for q in range(11)]]
+            r.curva(pts, 1.8, col)
+    r.linea(hom, mf, 3.4, NUBE, BORDE)
+    if po["puno"]:                                              # ráfaga de viento
+        dist, tipo = po["puno"]
+        k = 1.6 if tipo == 2 else 1.0
+        for dv in (-3.0, 0.0, 3.0):
+            r.linea((mf[0] - 4 * k, mf[1] + dv * k), (mf[0] - 15 * k, mf[1] + dv * k * 1.2), 0.7, AZ, None)
+        r.union([(mf[0], mf[1], 3.8 * k, 3.4 * k), (mf[0] + 1.8 * k, mf[1] + 2.0 * k, 2.6 * k, 2.4 * k),
+                 (mf[0] + 1.8 * k, mf[1] - 2.0 * k, 2.6 * k, 2.4 * k)], NUBE, BORDE)
+    else:
+        r.elipse(mf[0], mf[1], 2.6, 2.6, NUBE, BORDE)
+
+
+SOMBA = "#cfe3fb"
+
+
+# ---------------------------------------------------------------- Bolt, el robot
+def dib_bolt(r, po, t, j, pj):
+    M, M2, ACC, PANT, LED = "#9fb0bf", "#5b6b7a", "#f2a33a", "#1c2a38", "#5df0ff"
+    hip, hom, cue, cab, (pf, pb), (mf, mb) = anclas(po)
+    est, lean = po["est"], po["lean"]
+    mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
+    r.caja(mid[0] - 7.4, mid[1] - 0.5, 2.8, 5.4, -lean, M2)                  # mochila
+    r.caja(mid[0] - 7.4, mid[1] + 3.0, 2.8, 1.1, -lean, ACC, None)
+    if est in ("planeo", "sube"):
+        llama(r, mid[0] - 8.0, mid[1] - 5.6, 5 if est == "sube" else 8, t, 2.4)
+        r.elipse(mid[0] - 8.6, mid[1] - 5.6, 0.1, 0.1, M2, None)
+    if est == "sube":                                                         # humo de propulsores
+        for i in range(3):
+            r.elipse(-2.5 + (i % 2) * 5, -2.0 - i * 3.2, 1.8 + i * 0.8, 1.8 + i * 0.8, "#e8eef3", None)
+    r.linea(hom, mb, 3.6, M2)
+    r.elipse(mb[0], mb[1], 2.6, 2.6, ACC)
+    for p_, col in ((pb, M2), (pf, M)):
+        kn, pie = pierna(r, hip, p_, 3.8, col)
+        r.elipse(kn[0], kn[1], 1.8, 1.8, M2, None)
+        r.caja(pie[0] + 1.4, pie[1] + 1.6, 4.4, 2.2, 0, ACC)
+    r.caja(mid[0], mid[1], 6.4, 6.8, -lean, M)
+    r.caja(mid[0] + 1.0, mid[1] + 1.0, 3.6, 2.8, -lean, PANT, NEGRO, 1)
+    led = LED if (t // 20) % 2 == 0 else ACC
+    r.elipse(mid[0] + 1.0, mid[1] + 1.0, 1.0, 1.0, led, None)
+    for du, dv in ((-5, -5.4), (5, -5.4), (-5, 5.4), (5, 5.4)):
+        r.elipse(mid[0] + du, mid[1] + dv, 0.7, 0.7, M2, None)
+    r.linea((cab[0] - 1.2, cab[1] + 6.8), (cab[0] - 1.8, cab[1] + 12.0), 0.9, M2)
+    r.elipse(cab[0] - 1.8, cab[1] + 12.6, 1.5, 1.5, "#ff5a5a" if (t // 15) % 2 else LED)
+    r.caja(cab[0], cab[1], 8.6, 7.2, -lean, M, NEGRO, 2, 2.2)
+    r.elipse(cab[0] - 8.6, cab[1], 1.8, 2.6, ACC)
+    r.caja(cab[0] + 2.6, cab[1] + 0.8, 6.2, 3.8, 0, PANT, NEGRO, 1, 1.4)
+    for u in (1.2, 5.8):
+        if not ojo_cierra(r, po, cab[0] + u, cab[1] + 0.8, 1.8):
+            r.elipse(cab[0] + u, cab[1] + 0.8, 1.4, 1.7, LED, None)
+    r.linea((cab[0] + 2.0, cab[1] - 4.6), (cab[0] + 7.0, cab[1] - 4.6), 0.7, M2, None)
+    if po["puno"]:                                                           # puño cohete
+        dist, tipo = po["puno"]
+        k = 1.5 if tipo == 2 else 1.0
+        r.linea(hom, mf, 1.0, M2)
+        llama(r, mf[0] - 4 * k, mf[1], 8 * k, t, 2.8 * k)
+        r.caja(mf[0], mf[1], 4.4 * k, 3.8 * k, 0, ACC)
+        r.caja(mf[0] + 1.0 * k, mf[1], 2.0 * k, 1.8 * k, 0, M, None)
+    else:
+        r.linea(hom, mf, 3.8, M)
+        r.elipse(mf[0], mf[1], 2.8, 2.8, ACC)
+
+
+# ---------------------------------------------------------------- Fresa, la fresita valiente
+def dib_fresa(r, po, t, j, pj):
+    RO, RO2, VE, VE2, PIEL = "#e8546a", "#7a1f2e", "#62b857", "#2d6a2a", "#ffe0c8"
+    hip, hom, cue, cab, (pf, pb), (mf, mb) = anclas(po)
+    est, lean = po["est"], po["lean"]
+    mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
+    for i, ang in enumerate((-0.95, -0.3, 0.35, 0.95)):                      # pelo de hojas
+        ang += math.sin(t * 0.12 + i) * 0.12
+        bx, by = cab[0] - 0.5, cab[1] + 6.0
+        L = 10 + (i % 2) * 2
+        tip = (bx + math.sin(ang) * L, by + math.cos(ang) * L)
+        mx, my = (bx + tip[0]) / 2, (by + tip[1]) / 2
+        nx, ny = math.cos(ang) * 3.0, -math.sin(ang) * 3.0
+        r.poli([(bx, by), (mx + nx, my + ny), tip, (mx - nx, my - ny)], VE, VE2, 1, True)
+    if est in ("sube", "planeo"):                                            # pétalos que bailan alrededor
+        for i in range(4):
+            a = t * 0.15 + i * 1.57
+            r.elipse(10 * math.cos(a), 17 + 8 * math.sin(a) * 0.8, 1.9, 1.1, "#ff9fb8", None, ang=a)
+    r.linea(hom, mb, 3.0, PIEL)
+    r.elipse(mb[0], mb[1], 2.2, 2.2, PIEL)
+    for p_ in (pb, pf):
+        kn, pie = pierna(r, hip, p_, 3.0, PIEL)
+        r.poli([(pie[0] - 2.4, pie[1] + 2.6), (pie[0] + 3.8, pie[1] + 3.0), (pie[0] + 5.4, pie[1] + 1.0),
+                (pie[0] + 3.0, pie[1] - 0.8), (pie[0] - 2.4, pie[1] - 0.4)], VE, VE2, 1, True)
+    pts = [(-6.5, 4), (-5, 6.5), (5, 6.5), (6.5, 4), (5.5, -2), (2.5, -6.5), (0, -7), (-2.5, -6.5), (-5.5, -2)]
+    ca, sa = math.cos(-lean), math.sin(-lean)
+    r.poli([(mid[0] + a * ca - b * sa, mid[1] + a * sa + b * ca) for a, b in pts], RO, RO2, 2, True)
+    for du, dv in ((-3, 2), (2, 3), (3, -1.5), (-1, -2.5), (-4, -0.5)):
+        r.elipse(mid[0] + du, mid[1] + dv, 0.9, 1.3, "#ffd24d", None)
+    r.elipse(mid[0] - 3.2, mid[1] + 3.6, 1.6, 1.0, "#ff93a4", None, ang=0.6)
+    r.poli([(cue[0] - 6.4, cue[1] - 1.5), (cue[0] - 4, cue[1] + 1.6), (cue[0] - 2, cue[1] - 1), (cue[0], cue[1] + 1.9),
+            (cue[0] + 2, cue[1] - 1), (cue[0] + 4, cue[1] + 1.6), (cue[0] + 6.4, cue[1] - 1.5), (cue[0], cue[1] - 3.2)],
+           VE, VE2, 1)
+    r.elipse(cab[0] + 0.3, cab[1] - 0.4, 8.0, 7.4, PIEL)
+    for u in (2.2, 7.2):
+        if not ojo_cierra(r, po, cab[0] + u, cab[1] + 0.8, 2.2):
+            r.elipse(cab[0] + u, cab[1] + 0.8, 2.6, 3.1, BLANCO, NEGRO, 1)
+            r.elipse(cab[0] + u + 0.8, cab[1] + 0.4, 1.5, 2.1, "#3a2a66", None)
+            r.elipse(cab[0] + u + 1.2, cab[1] + 1.3, 0.55, 0.55, BLANCO, None)
+            r.linea((cab[0] + u - 2.4, cab[1] + 3.0), (cab[0] + u - 3.4, cab[1] + 4.0), 0.5, NEGRO, None)
+    for u in (1.0, 8.6):
+        r.elipse(cab[0] + u, cab[1] - 3.0, 1.9, 1.2, "#ff9fb8", None)
+    r.curva([(cab[0] + 3.8, cab[1] - 2.8), (cab[0] + 5.2, cab[1] - 4.0), (cab[0] + 6.8, cab[1] - 2.8)], 0.8, "#7a3f2e")
+    r.poli([(cab[0] - 1.5, cab[1] + 6.6), (cab[0] + 3.5, cab[1] + 4.2), (cab[0] + 1.8, cab[1] + 7.8)], VE, VE2, 1, True)
+    r.poli([(cab[0] + 3.0, cab[1] + 6.2), (cab[0] + 8.6, cab[1] + 3.8), (cab[0] + 6.4, cab[1] + 7.6)], VE, VE2, 1, True)
+    if est == "planeo":                                                      # paracaídas de diente de león
+        cx_, cy_ = cab[0] + 0.5, cab[1] + 18.0
+        r.linea(((mf[0] + mb[0]) / 2, (mf[1] + mb[1]) / 2), (cx_, cy_), 0.7, "#8a9a5a", None)
+        for i in range(12):
+            a = 6.2832 * i / 12 + math.sin(t * 0.05) * 0.1
+            ex, ey = cx_ + 9.5 * math.cos(a), cy_ + 9.5 * math.sin(a)
+            r.linea((cx_, cy_), (ex, ey), 0.5, "#d9d9e6", None)
+            r.elipse(ex, ey, 1.5, 1.5, BLANCO, "#b9b9cc", 1)
+        r.elipse(cx_, cy_, 2.6, 2.6, "#f0e9c8", "#b9b9cc", 1)
+    r.linea(hom, mf, 3.1, PIEL)
+    if po["puno"]:                                                           # guante de hoja
+        dist, tipo = po["puno"]
+        k = 1.5 if tipo == 2 else 1.0
+        for i, dv in enumerate((-2.4, 2.4)):
+            r.elipse(mf[0] - 6 * k - i * 4, mf[1] + dv * k, 1.9, 1.1, "#ff9fb8", None, ang=0.4)
+        r.elipse(mf[0] + 0.5, mf[1], 5.6 * k, 3.4 * k, VE, VE2, 1, ang=0.35)
+        r.linea((mf[0] - 3 * k, mf[1] - 0.8 * k), (mf[0] + 4 * k, mf[1] + 1.2 * k), 0.5, VE2, None)
+    else:
+        r.elipse(mf[0], mf[1], 2.4, 2.4, PIEL)
+
+
+SKINS = dict(salamandra=dib_salman, gata=dib_pimienta, nube=dib_nubi, robot=dib_bolt, fresa=dib_fresa)
+
+
+def dibujar_personaje(c, pj, cx, pies, dir, j, t, escala=1.0, forzar=None):
+    po = pose(j, t, forzar, pj["id"])
+    r = Rig(c, cx, pies, dir, escala, po["sx"], po["sy"], po["rot"])
+    SKINS[pj["forma"]](r, po, t, j, pj)
+    if po["carga"]:                                          # el puño cargado brilla
+        mano = anclas(po)[5][0]
+        x, y = r.p(*mano)
+        rad = (7 + min(1.0, (po["carga"] - 14) / 31.0) * 6 + math.sin(t * 0.6) * 1.5) * escala
+        col = "#ffe36e" if po["carga"] >= 45 else "#ffffff"
+        c.create_oval(x - rad, y - rad, x + rad, y + rad, fill="", outline=col, width=2, tags="din")
+
+
 # ============================================================== DIBUJO
 PAL_GALERIA = dict(suelo="#9b7653", suelo2="#7b5a3c", tapa="#c79a62", tapa2="#e3bd85")
 
@@ -1391,84 +1929,321 @@ class Vista:
             c.create_text(x + 2, y + 2, text=s, fill="#1d1830", font=f, anchor=ancla, tags="din")
         c.create_text(x, y, text=s, fill=color, font=f, anchor=ancla, tags="din")
 
+    # ------------------------------------------------------------ paisaje (estilo cuento ilustrado)
+    def cresta(self, cam, fac, y0, amp, col, per, sem, pico=False, pulso=0.0):
+        """Silueta de colinas o montañas lejanas; se mueve más despacio que el suelo."""
+        pts, off = [], cam * fac
+        for x in range(-24, ANCHO + 49, 24):
+            wx = x + off
+            if pico:
+                k = 1.0 - abs(math.sin(wx / per + sem)) ** 1.4 * 0.9 + 0.25 * math.sin(wx / (per * 0.37) + sem * 2)
+            else:
+                k = 0.5 + 0.3 * math.sin(wx / per + sem) + 0.2 * math.sin(wx / (per * 0.43) + sem * 2.1)
+            pts += [x, y0 - amp * k - pulso * 5]
+        pts += [ANCHO + 24, ALTO, -24, ALTO]
+        self.c.create_polygon(*pts, fill=col, outline="", tags="din")
+
+    def niebla(self, y, alto, col):
+        for i, st in enumerate(("gray12", "gray25", "gray50")):
+            self.c.create_rectangle(0, y + i * alto / 6, ANCHO, y + alto - i * alto / 6, fill=col, outline="",
+                                    stipple=st, tags="din")
+
+    def rayos(self, cap, cam, t):
+        for i in range(5):
+            x = 180 + i * 190 - cam * 0.04 + math.sin(t * 0.012 + i * 1.7) * 26
+            w = 30 + 16 * (i % 3)
+            self.c.create_polygon(x, 0, x + w, 0, x - 170 + w, 420, x - 190, 420, fill=cap["brillo"], outline="",
+                                  stipple="gray12", tags="din")
+
+    def nube(self, x, y, s, col):
+        for dx, dy, r in ((0, 0, 22), (24, -8, 28), (52, 0, 22), (26, 8, 26)):
+            self.c.create_oval(x + (dx - r) * s, y + (dy - r * 0.6) * s, x + (dx + r) * s, y + (dy + r * 0.6) * s,
+                               fill=col, outline="", tags="din")
+
     def parallax(self, cap, cam, t, pulso=0.0):
         c = self.c
-        sol = cap["brillo"]
-        c.create_oval(ANCHO - 190, 40, ANCHO - 90, 140, fill=sol, outline="", stipple="gray50", tags="din")
-        c.create_oval(ANCHO - 174, 56, ANCHO - 106, 124, fill=sol, outline="", tags="din")
-        capas = ((0.10, 420, cap["lejos"], 300, 220), (0.25, 320, cap["medio"], 350, 190))
-        for fac, per, col, y0, alto in capas:
-            off = (cam * fac) % per
-            for k in range(-1, ANCHO // per + 3):
-                x = k * per - off
-                c.create_oval(x - 40, y0 - pulso * 6, x + per + 40, y0 + alto, fill=col, outline="", tags="din")
-        per, off = 280, (cam * 0.45) % 280
-        for k in range(-1, ANCHO // per + 3):
-            x = k * per - off
-            idx = int(round((cam * 0.45 + x + off) / per))
-            h = 30 + (idx * 37) % 50
-            self.decor(cap["id"], x + 60, 420, h, cap, idx)
-        # pinceladas de nubes
-        off = (cam * 0.06 + t * 0.15) % 600
+        sol, cid = cap["brillo"], cap["id"]
+        for r, st in ((120, "gray12"), (92, "gray25"), (62, "gray50")):
+            c.create_oval(ANCHO - 140 - r, 90 - r, ANCHO - 140 + r, 90 + r, fill=sol, outline="", stipple=st, tags="din")
+        c.create_oval(ANCHO - 176, 54, ANCHO - 104, 126, fill=sol, outline="", tags="din")
+        self.rayos(cap, cam, t)
+        off = (cam * 0.05 + t * 0.12) % 700
         for k in range(-1, 3):
-            x = k * 600 - off + 120
-            c.create_oval(x, 70 + (k % 2) * 40, x + 200, 110 + (k % 2) * 40, fill=cap["brillo"], outline="",
-                          stipple="gray25", tags="din")
+            self.nube(k * 700 - off + 90 + (k % 2) * 160, 84 + (k % 2) * 44, 1.0 + (k % 3) * 0.25,
+                      mezclar(cap["cielo"][1], "#ffffff", 0.55))
+        pico = cid in ("cumbres", "taller")
+        self.cresta(cam, 0.05, 330, 150, mezclar(cap["lejos"], cap["cielo"][1], 0.35), 210, 0.0, pico)
+        self.niebla(300, 120, cap["cielo"][1])
+        self.cresta(cam, 0.12, 392, 100, cap["lejos"], 150, 2.0, False, pulso)
+        self.niebla(350, 100, cap["cielo"][1])
+        per, fac = 260, 0.30
+        k0 = int((cam * fac) // per) - 1
+        for k in range(k0, k0 + ANCHO // per + 4):
+            sw = az(k * 7 + 3)
+            x = k * per + sw * 90 - cam * fac
+            col = mezclar(cap["medio"], cap["cerca"], 0.5)
+            self.decor(cid, x, 448, 120 + sw * 110, col, cap, k, sw)
+        self.niebla(392, 60, cap["cielo"][1])
 
-    def decor(self, cid, x, base, h, cap, idx):
+    def decor(self, cid, x, base, h, col, cap, k, sw):
         c = self.c
-        col = cap["cerca"]
+        osc = mezcla_oscuro(col)
         if cid == "bosque":
-            c.create_rectangle(x - 6, base - h - 40, x + 6, base + 120, fill=mezcla_oscuro(col), outline="", tags="din")
-            c.create_oval(x - 40, base - h - 90, x + 40, base - h, fill=col, outline="", tags="din")
+            c.create_polygon(x - 10, base + 10, x - 5, base - h * 0.6, x + 5, base - h * 0.6, x + 11, base + 10,
+                             fill=osc, outline="", tags="din")
+            top, r = base - h, 30 + h * 0.13
+            for dx, dy, rr in ((-.8, .2, .8), (.8, .25, .75), (0, -.1, 1.0), (-.35, -.7, .7), (.4, -.65, .65)):
+                c.create_oval(x + (dx - rr) * r, top + (dy - rr) * r, x + (dx + rr) * r, top + (dy + rr) * r,
+                              fill=col, outline="", tags="din")
+            lt = mezclar(col, "#ffffff", 0.22)
+            c.create_oval(x - 0.8 * r, top - 1.2 * r, x + 0.1 * r, top - 0.45 * r, fill=lt, outline="", tags="din")
+            c.create_oval(x + 0.05 * r, top - 1.0 * r, x + 0.75 * r, top - 0.4 * r, fill=lt, outline="", tags="din")
+            for i in range(3):
+                vx = x - r * 0.8 + i * r * 0.8
+                c.create_line(vx, top + 0.6 * r, vx + 2, top + 0.6 * r + 18 + (sw * 31 + i * 9) % 22,
+                              fill=osc, width=2, tags="din")
         elif cid == "desierto":
-            c.create_rectangle(x - 7, base - h - 20, x + 7, base + 120, fill=col, outline="", tags="din")
-            c.create_rectangle(x - 22, base - h, x - 14, base - h + 34, fill=col, outline="", tags="din")
-            c.create_rectangle(x - 22, base - h + 26, x - 5, base - h + 34, fill=col, outline="", tags="din")
+            if k % 3 == 0:                                   # cactus gigante
+                g = 11
+                c.create_line(x, base + 6, x, base - h * 0.7, fill=col, width=g, capstyle="round", tags="din")
+                for lado in (-1, 1):
+                    yb = base - h * (0.3 + 0.1 * lado * (1 if sw > .5 else -1))
+                    c.create_line(x, yb, x + lado * 22, yb, fill=col, width=g - 3, capstyle="round", tags="din")
+                    c.create_line(x + lado * 22, yb, x + lado * 22, yb - 30, fill=col, width=g - 3, capstyle="round",
+                                  tags="din")
+            else:                                            # mesa de roca con franjas
+                w, hh = 60 + sw * 50, 80 + sw * 60
+                pts = [x - w, base + 10, x - w * .8, base - hh * .55, x - w * .6, base - hh * .6, x - w * .55, base - hh,
+                       x + w * .55, base - hh, x + w * .6, base - hh * .6, x + w * .8, base - hh * .55, x + w, base + 10]
+                c.create_polygon(*pts, fill=col, outline="", tags="din")
+                for i in range(3):
+                    yy = base - hh * (0.3 + 0.22 * i)
+                    c.create_line(x - w * .75, yy, x + w * .75, yy, fill=osc, width=3, tags="din")
+                c.create_rectangle(x - w * .55, base - hh, x + w * .55, base - hh + 7,
+                                   fill=mezclar(col, "#ffffff", .25), outline="", tags="din")
         elif cid == "cumbres":
-            c.create_polygon(x - 70, base + 120, x, base - h - 70, x + 70, base + 120, fill=col, outline="", tags="din")
-            c.create_polygon(x - 18, base - h - 18, x, base - h - 70, x + 18, base - h - 18, x + 6, base - h - 26,
-                             x - 6, base - h - 20, fill="#ffffff", outline="", tags="din")
-        else:
+            c.create_rectangle(x - 5, base - 20, x + 5, base + 10, fill=osc, outline="", tags="din")
+            for i, (w, hh) in enumerate(((46, 60), (36, 52), (26, 44))):
+                yb = base - 10 - i * 42 - h * 0.15
+                c.create_polygon(x - w, yb, x, yb - hh, x + w, yb, fill=col, outline="", tags="din")
+                c.create_polygon(x - w * .45, yb - hh * .55, x, yb - hh, x + w * .45, yb - hh * .55, x + w * .2, yb - hh * .45,
+                                 x - w * .15, yb - hh * .52, fill="#ffffff", outline="", tags="din")
+        else:                                                # taller: pinceles y cuadros gigantes
             cols = ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")
-            c.create_rectangle(x - 12, base - h - 60, x + 12, base + 120, fill=col, outline="", tags="din")
-            c.create_polygon(x - 12, base - h - 60, x, base - h - 92, x + 12, base - h - 60,
-                             fill=cols[idx % 4], outline="", tags="din")
+            cc = cols[k % 4]
+            if k % 3 == 1:
+                c.create_rectangle(x - 34, base - h, x + 34, base - h + 70, fill="#d9b25f", outline="", tags="din")
+                c.create_rectangle(x - 28, base - h + 6, x + 28, base - h + 64, fill=cc, outline="", tags="din")
+                c.create_oval(x - 14, base - h + 18, x + 8, base - h + 40, fill=mezclar(cc, "#ffffff", .4), outline="",
+                              tags="din")
+                c.create_rectangle(x - 3, base - h + 70, x + 3, base + 10, fill=osc, outline="", tags="din")
+            else:
+                c.create_rectangle(x - 6, base - h * 0.8, x + 6, base + 10, fill="#c9a46a", outline="", tags="din")
+                c.create_rectangle(x - 7, base - h * 0.8 - 8, x + 7, base - h * 0.8 + 6, fill="#9aa5b1", outline="",
+                                   tags="din")
+                c.create_polygon(x - 9, base - h * 0.8 - 8, x, base - h * 0.8 - 44, x + 9, base - h * 0.8 - 8, fill=cc,
+                                 outline="", tags="din")
 
-    # ------------------------------------------------------------ mapa
+    # ------------------------------------------------------------ suelo y plataformas
+    def labio(self, xa, xb, y0, wx0, col, col2, grosor=11):
+        """Borde de hierba / arena / nieve con flecos que cuelgan por encima de la tierra."""
+        arriba, abajo, x = [], [], xa
+        while True:
+            wx = x + wx0
+            k = az(int(wx // 8) * 13 + 5)
+            arriba.append((x, y0 - 2 + 1.6 * math.sin(wx * 0.11)))
+            abajo.append((x, y0 + grosor - 2 + 8 * k))
+            if x >= xb:
+                break
+            x = min(xb, x + 8)
+        c = self.c
+        c.create_polygon(*[v for p in arriba + [(px, py + 4) for px, py in abajo[::-1]] for v in p],
+                         fill=mezclar(col, "#000000", 0.45), outline="", smooth=True, tags="din")
+        c.create_polygon(*[v for p in arriba + abajo[::-1] for v in p], fill=col, outline="", smooth=True, tags="din")
+        c.create_line(*[v for p in arriba for v in (p[0], p[1] + 2)], fill=col2, width=3, smooth=True, tags="din")
+
+    def adorno(self, estilo, x, y0, cc, k):
+        """Cositas encima y debajo del borde del suelo (flores, piedras, carámbanos...)."""
+        c = self.c
+        if estilo == "bosque":
+            if k < 0.32:
+                for dx, h in ((-4, 9), (0, 13), (4, 8)):
+                    c.create_polygon(x + 16 + dx - 2, y0 - 1, x + 16 + dx, y0 - 1 - h, x + 16 + dx + 2, y0 - 1,
+                                     fill="#4fa13a", outline="", tags="din")
+            elif k < 0.5:
+                col = ("#ff7eb6", "#ffd34d", "#ffffff", "#b69cff")[cc % 4]
+                fx = x + 8 + (cc * 11) % 16
+                c.create_line(fx, y0, fx, y0 - 11, fill="#3f8a45", width=2, tags="din")
+                for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3)):
+                    c.create_oval(fx + dx - 2.5, y0 - 12 + dy - 2.5, fx + dx + 2.5, y0 - 12 + dy + 2.5, fill=col,
+                                  outline="", tags="din")
+                c.create_oval(fx - 1.5, y0 - 13.5, fx + 1.5, y0 - 10.5, fill="#ffe36e", outline="", tags="din")
+            elif k < 0.58:
+                fx = x + 10
+                c.create_rectangle(fx - 2, y0 - 6, fx + 2, y0, fill="#f3e9d2", outline="", tags="din")
+                c.create_oval(fx - 6, y0 - 12, fx + 6, y0 - 4, fill="#e8546a", outline="", tags="din")
+                c.create_oval(fx - 3, y0 - 10, fx - 1, y0 - 8, fill="#ffffff", outline="", tags="din")
+            if az(cc * 17 + 4) > 0.8:                        # lianas
+                vx, ln = x + 8 + (cc * 5) % 16, 18 + (cc * 7) % 14
+                c.create_line(vx, y0 + 10, vx + 1, y0 + 10 + ln, fill="#3f8a45", width=2, tags="din")
+                for yy in range(14, ln, 8):
+                    c.create_oval(vx - 4, y0 + yy, vx + 3, y0 + yy + 5, fill="#62b857", outline="", tags="din")
+        elif estilo == "desierto":
+            if k < 0.3:
+                for dx, rr in ((0, 5), (8, 3), (-6, 3)):
+                    c.create_oval(x + 14 + dx - rr, y0 - rr, x + 14 + dx + rr, y0 + 2, fill="#a2652c", outline="",
+                                  tags="din")
+            elif k < 0.42:
+                fx = x + 16
+                c.create_line(fx, y0, fx, y0 - 15, fill="#4f9a4a", width=5, capstyle="round", tags="din")
+                c.create_line(fx, y0 - 7, fx + 7, y0 - 7, fill="#4f9a4a", width=3, capstyle="round", tags="din")
+                c.create_line(fx + 7, y0 - 7, fx + 7, y0 - 13, fill="#4f9a4a", width=3, capstyle="round", tags="din")
+            elif k < 0.55:
+                for dx, h in ((-3, 8), (0, 11), (3, 7)):
+                    c.create_line(x + 16 + dx, y0, x + 16 + dx * 2.2, y0 - h, fill="#b98a3e", width=2, tags="din")
+        elif estilo == "cumbres":
+            if k < 0.45:
+                c.create_oval(x + 4, y0 - 7, x + 28, y0 + 3, fill="#ffffff", outline="", tags="din")
+            if k > 0.55:
+                ln = 10 + int(k * 14)
+                c.create_polygon(x + 8, y0 + 11, x + 14, y0 + 11, x + 11, y0 + 11 + ln, fill="#d8efff",
+                                 outline="#8fb0e0", tags="din")
+        elif estilo == "taller":
+            col = ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")[cc % 4]
+            if k < 0.4:
+                c.create_oval(x + 6, y0 - 5, x + 18, y0 + 2, fill=col, outline="", tags="din")
+                c.create_oval(x + 17, y0 - 3, x + 22, y0 + 1, fill=col, outline="", tags="din")
+            if k > 0.6:
+                ln = 8 + int(k * 20)
+                c.create_line(x + 12, y0 + 10, x + 12, y0 + 10 + ln, fill=col, width=3, capstyle="round", tags="din")
+
     def tiles(self, nivel, cap, cam, pulso=0.0):
         c = self.c
+        estilo = cap.get("id", "galeria")
         c0, c1 = int(cam // T) - 1, int((cam + ANCHO) // T) + 1
-        col_arriba = mezclar(cap["tapa"], "#ffffff", pulso * 0.5) if pulso > 0 else cap["tapa"]
+        tapa = mezclar(cap["tapa"], "#ffffff", pulso * 0.5) if pulso > 0 else cap["tapa"]
         for (a, b, r, arriba) in nivel.runs():
             if b < c0 or a > c1:
                 continue
             x0, x1, y0 = a * T - cam, (b + 1) * T - cam, r * T
             if arriba:
                 c.create_rectangle(x0, y0, x1, y0 + T, fill=cap["suelo"], outline="", tags="din")
-                c.create_rectangle(x0, y0, x1, y0 + 9, fill=col_arriba, outline="", tags="din")
-                c.create_rectangle(x0, y0 + 9, x1, y0 + 12, fill=cap["tapa2"], outline="", tags="din")
                 for cc in range(max(a, c0), min(b, c1) + 1):
                     if (cc * 7 + r * 13) % 3 == 0:
                         px = cc * T - cam + 8 + (cc * 11) % 14
-                        c.create_oval(px, y0 + 17, px + 7, y0 + 23, fill=cap["suelo2"], outline="", tags="din")
+                        c.create_oval(px, y0 + 17, px + 8, y0 + 24, fill=cap["suelo2"], outline="", tags="din")
+                        c.create_oval(px + 1, y0 + 17, px + 5, y0 + 20, fill=mezclar(cap["suelo"], "#ffffff", .25),
+                                      outline="", tags="din")
+                izq = nivel.tile(a - 1, r) != "#"
+                der = nivel.tile(b + 1, r) != "#"
+                self.labio(x0 - (3 if izq else 0), x1 + (3 if der else 0), y0, cam, tapa, cap["tapa2"])
+                for cc in range(max(a, c0), min(b, c1) + 1):
+                    if nivel.tile(cc, r - 1) not in "#=":
+                        self.adorno(estilo, cc * T - cam, y0, cc, az(cc * 31 + r))
             else:
-                c.create_rectangle(x0, y0, x1, y0 + T, fill=cap["suelo2"], outline="", tags="din")
+                d, rr = 0, r - 1
+                while nivel.tile(a, rr) == "#" and d < 6:
+                    d += 1
+                    rr -= 1
+                fondo = mezclar(cap["suelo2"], "#000000", min(0.5, 0.1 * d))
+                c.create_rectangle(x0, y0, x1, y0 + T, fill=fondo, outline="", tags="din")
                 for cc in range(max(a, c0), min(b, c1) + 1):
                     if (cc * 5 + r * 17) % 4 == 0:
                         px = cc * T - cam + 6 + (cc * 13) % 14
-                        c.create_oval(px, y0 + 8, px + 9, y0 + 15, fill=cap["suelo"], outline="", tags="din")
+                        c.create_oval(px, y0 + 8, px + 10, y0 + 16, fill=mezclar(cap["suelo"], "#000000", .1 * d),
+                                      outline="", tags="din")
+                        c.create_oval(px + 1, y0 + 8, px + 6, y0 + 11, fill=mezclar(cap["suelo"], "#ffffff", .12),
+                                      outline="", tags="din")
         for r in range(nivel.h):
-            for cc in range(max(0, c0), min(nivel.w - 1, c1) + 1):
+            cc = max(0, c0)
+            while cc <= min(nivel.w - 1, c1):
                 t = nivel.celdas[r][cc]
                 if t == "=":
-                    x, y = cc * T - cam, r * T
-                    c.create_rectangle(x, y, x + T, y + 11, fill=cap["tapa"], outline=cap["suelo2"], tags="din")
-                    c.create_rectangle(x + 2, y + 2, x + T - 2, y + 5, fill=cap["tapa2"], outline="", tags="din")
+                    ini = cc
+                    while cc + 1 <= min(nivel.w - 1, c1 + 6) and nivel.celdas[r][cc + 1] == "=":
+                        cc += 1
+                    self.isla(ini * T - cam, (cc + 1) * T - cam, r * T, cam, cap, tapa)
                 elif t == "^":
                     x, y = cc * T - cam, r * T
                     c.create_polygon(x + 2, y + T, x + 10, y + 12, x + 16, y + T, x + 22, y + 12, x + 30, y + T,
                                      fill="#eceaf2", outline="#6a6580", tags="din")
+                cc += 1
+
+    def isla(self, x0, x1, y, wx0, cap, tapa):
+        """Plataforma flotante: tierra redondeada con hierba encima y raíces colgando."""
+        c, m = self.c, (x0 + x1) / 2
+        w = x1 - x0
+        cuerpo = [x0 - 1, y + 3, x1 + 1, y + 3, x1 - 4, y + 15, x1 - min(18, w * .3), y + 23, m, y + 26,
+                  x0 + min(18, w * .3), y + 23, x0 + 4, y + 15]
+        c.create_polygon(*cuerpo, fill=cap["suelo"], outline=mezclar(cap["suelo2"], "#000000", .3), width=2,
+                         smooth=True, tags="din")
+        c.create_polygon(x0 + 6, y + 15, x1 - 6, y + 15, x1 - min(18, w * .3), y + 22, m, y + 25, x0 + min(18, w * .3),
+                         y + 22, fill=cap["suelo2"], outline="", smooth=True, tags="din")
+        self.labio(x0 - 2, x1 + 2, y, wx0, tapa, cap["tapa2"], 9)
+        for i in range(int(w // 22)):
+            rx = x0 + 10 + i * 22 + az(int(wx0 + x0) + i) * 8
+            c.create_line(rx, y + 20, rx + 2, y + 28 + az(i + int(wx0)) * 10, fill=mezclar(cap["suelo2"], "#000000", .3),
+                          width=2, tags="din")
+
+    # ------------------------------------------------------------ primer plano y partículas
+    def frente(self, m, cap, cam, t):
+        c, cid = self.c, cap["id"]
+        osc = mezclar(cap["tapa"], "#000000", 0.55)
+        base = 14 * T
+        if m.modo != "galeria":
+            c0 = int(cam // 56) - 1
+            for i in range(c0, c0 + ANCHO // 56 + 3):
+                col = int(((i * 56) + 20) // T)
+                if m.nivel.tile(col, 14) != "#" or m.nivel.tile(col, 13) in ("#", "="):
+                    continue
+                if az(i * 3 + 1) > 0.55:
+                    continue
+                x = i * 56 + 20 + az(i) * 14 - cam
+                h = 14 + az(i + 9) * 16
+                for dx, hh in ((-5, .7), (0, 1.0), (5, .6)):
+                    c.create_polygon(x + dx - 3, base + 2, x + dx + (3 if dx > 0 else -3) * 0.6 + math.sin(t * 0.05 + i) * 1.5,
+                                     base + 2 - h * hh, x + dx + 3, base + 2, fill=osc, outline="", tags="din")
+        # hojas / carámbanos / goteos que cuelgan del borde de arriba
+        for i in range(-1, 4):
+            wx = i * 700 + 120 + az(i + 40) * 300
+            x = wx - cam * 1.25
+            x = (x + 700 * 2) % (700 * 3) - 700
+            if not 150 < x < ANCHO + 120 or 330 < x < 630:
+                continue            # sin tapar el marcador
+            sw = math.sin(t * 0.03 + i) * 4
+            if cid == "bosque":
+                for dx, ln in ((-26, 40), (-8, 64), (12, 50), (30, 34)):
+                    c.create_line(x + dx, -4, x + dx + sw, ln, fill="#2c5f2e", width=2, tags="din")
+                    c.create_oval(x + dx - 12 + sw, ln - 6, x + dx + 12 + sw, ln + 8, fill="#2f6b33", outline="", tags="din")
+                    c.create_oval(x + dx - 9 + sw, ln - 5, x + dx + 3 + sw, ln + 1, fill="#4a8f45", outline="", tags="din")
+            elif cid == "cumbres":
+                for dx, ln in ((-20, 24), (0, 40), (20, 28)):
+                    c.create_polygon(x + dx - 7, -2, x + dx + 7, -2, x + dx, ln, fill="#e3f3ff", outline="#9ec3ea", tags="din")
+            elif cid == "desierto":
+                c.create_oval(x - 70, -30, x + 70, 22, fill="#c4803a", outline="", tags="din")
+                c.create_oval(x - 50, -30, x + 50, 12, fill="#d69a52", outline="", tags="din")
+            else:
+                for dx, ln in ((-22, 50), (0, 80), (22, 36)):
+                    colp = ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")[(i * 3 + dx) % 4]
+                    c.create_line(x + dx, -4, x + dx, ln, fill=colp, width=6, capstyle="round", tags="din")
+                    c.create_oval(x + dx - 5, ln - 4, x + dx + 5, ln + 6, fill=colp, outline="", tags="din")
+        # partículas flotando
+        for i in range(16):
+            u = az(i + 100)
+            if cid == "cumbres":
+                x = (u * ANCHO * 1.5 - cam * 0.6 - t * 0.6 + math.sin(t * 0.04 + i) * 14) % ANCHO
+                y = (az(i + 7) * ALTO + t * (0.8 + u)) % ALTO
+                c.create_oval(x - 2, y - 2, x + 2, y + 2, fill="#ffffff", outline="", tags="din")
+            elif cid == "desierto":
+                x = (u * ANCHO * 1.5 - cam * 0.7 - t * (1.5 + u * 2)) % ANCHO
+                y = 160 + az(i + 7) * 280 + math.sin(t * 0.05 + i) * 6
+                c.create_line(x, y, x + 8, y + 1, fill="#fff0c8", width=2, tags="din")
+            else:
+                x = (u * ANCHO * 1.5 - cam * 0.5 + math.sin(t * 0.021 + i * 2) * 30) % ANCHO
+                y = 110 + az(i + 7) * 320 + math.sin(t * 0.033 + i) * 14
+                col = cap["brillo"] if cid == "bosque" else ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")[i % 4]
+                c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=col, outline="", stipple="gray25", tags="din")
+                c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=col, outline="", tags="din")
 
     # ------------------------------------------------------------ cosas
     def gotita(self, x, y, tam, t, color="#58c8f5"):
@@ -1668,93 +2443,9 @@ class Vista:
                           stipple="gray50", tags="din")
         self.dibuja_pj(pj, x + j.w / 2, y + j.h, j.dir, j, t)
 
-    def dibuja_pj(self, pj, cx, pies, dir, j=None, t=0, escala=1.0):
-        """Dibuja un personaje con los pies en (cx, pies). j=None para las pantallas de menú."""
-        c = self.c
-        s = escala
-        vx = j.vx if j else 0
-        aire = bool(j) and not j.suelo
-        deslizando = bool(j) and j.desliz > 0
-        corre = bool(j) and j.suelo and abs(vx) > 0.8
-        paso = math.sin(t * 0.45) * 5 * s if corre else 0
-        alt = 20 if deslizando else 32
-        top = pies - alt * s
-        cuerpo, barriga, bufanda = pj["cuerpo"], pj["barriga"], pj["bufanda"]
-        # bufanda (cola que ondea)
-        ond = math.sin(t * 0.3) * 3 * s
-        largo = (12 + min(abs(vx), 6) * 2.4) * s
-        by = top + 12 * s
-        c.create_polygon(cx - dir * 6 * s, by, cx - dir * (6 * s + largo), by - 6 * s + ond, cx - dir * (6 * s + largo * 1.1),
-                         by + 3 * s + ond, cx - dir * 4 * s, by + 8 * s, fill=bufanda, outline="", tags="din")
-        # pies
-        if not deslizando:
-            for k, off in enumerate((-6, 6)):
-                dy = paso * (1 if k == 0 else -1) * 0.5 if not aire else (-3 if k == 0 else 1) * s
-                c.create_oval(cx + off * s - 5 * s, pies - 6 * s + dy, cx + off * s + 6 * s, pies + 1 * s + dy,
-                              fill=NEGRO, outline="", tags="din")
-        # orejas, antena, hojas, bultos (según la forma)
-        f = pj["forma"]
-        if f == "gato":
-            for sg in (-1, 1):
-                c.create_polygon(cx + sg * 3 * s, top + 4 * s, cx + sg * 12 * s, top - 7 * s, cx + sg * 13 * s, top + 8 * s,
-                                 fill=cuerpo, outline=NEGRO, tags="din")
-        elif f == "robot":
-            c.create_line(cx, top + 2 * s, cx, top - 8 * s, fill=NEGRO, width=2, tags="din")
-            c.create_oval(cx - 3 * s, top - 12 * s, cx + 3 * s, top - 6 * s, fill=bufanda, outline=NEGRO, tags="din")
-        elif f == "nube":
-            for dx in (-8, 0, 8):
-                c.create_oval(cx + (dx - 6) * s, top - 4 * s, cx + (dx + 6) * s, top + 8 * s, fill=cuerpo, outline="",
-                              tags="din")
-        elif f == "fresa":
-            for sg in (-1, 0, 1):
-                c.create_polygon(cx, top + 2 * s, cx + sg * 10 * s, top - 7 * s, cx + sg * 4 * s + 3 * s, top + 2 * s,
-                                 fill="#62b857", outline="#2d6a2a", tags="din")
-        # cuerpo
-        ancho = 14 * s if not deslizando else 17 * s
-        c.create_oval(cx - ancho, top + 3 * s, cx + ancho, pies - 3 * s, fill=cuerpo, outline=NEGRO, width=2, tags="din")
-        c.create_oval(cx - ancho * 0.6, top + (alt * 0.45) * s * 0.9, cx + ancho * 0.6, pies - 4 * s, fill=barriga,
-                      outline="", tags="din")
-        if f == "fresa":
-            for dx, dy in ((-6, 14), (4, 12), (7, 20), (-3, 22)):
-                c.create_oval(cx + dx * s, top + dy * s, cx + dx * s + 2 * s, top + dy * s + 3 * s, fill="#7a1f2e",
-                              outline="", tags="din")
-        # ojos
-        ey = top + (9 if not deslizando else 6) * s
-        for sg in (-1, 1):
-            ex = cx + sg * 5 * s + dir * 2 * s
-            c.create_oval(ex - 4 * s, ey - 4 * s, ex + 4 * s, ey + 5 * s, fill=BLANCO, outline=NEGRO, tags="din")
-            c.create_oval(ex + dir * 1 * s - 1.5 * s, ey - 1 * s, ex + dir * 1 * s + 1.5 * s, ey + 3 * s, fill=NEGRO,
-                          outline="", tags="din")
-        if not j:
-            return
-        # sombrilla para planear
-        if j.planeo:
-            c.create_arc(cx - 22, top - 26, cx + 22, top + 4, start=0, extent=180, fill=bufanda, outline=NEGRO,
-                         width=2, style="chord", tags="din")
-            c.create_line(cx, top - 10, cx, top + 6, fill=NEGRO, width=2, tags="din")
-        # estela del golpe en picado
-        if j.pic:
-            for k in (-8, 0, 8):
-                c.create_line(cx + k, top - 24, cx + k, top - 4, fill="#ffffff", width=3, tags="din")
-        # puñetazo
-        zona = j.rect_golpe()
-        if zona:
-            total = 12 if j.golpe_tipo == 1 else 20
-            prog = min(1.0, (total - j.golpe) / 5.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
-            alc = zona[2] * max(0.25, prog)
-            fx = cx + dir * (10 + alc)
-            fy = top + 15 * s
-            c.create_line(cx + dir * 8, fy, fx, fy, fill=cuerpo, width=6, tags="din")
-            r = 8 if j.golpe_tipo == 1 else 13
-            if j.golpe_tipo == 2:
-                c.create_oval(fx - r - 7, fy - r - 7, fx + r + 7, fy + r + 7, fill="#fff3a0", outline="",
-                              stipple="gray50", tags="din")
-            c.create_oval(fx - r, fy - r, fx + r, fy + r, fill=cuerpo, outline=NEGRO, width=2, tags="din")
-        if j.carga > 14:
-            k = min(1.0, (j.carga - 14) / 31.0)
-            col = "#ffe36e" if j.carga >= 45 else "#ffffff"
-            r = 18 + k * 8 + math.sin(t * 0.6) * 2
-            c.create_oval(cx - r, top + 16 - r, cx + r, top + 16 + r, fill="", outline=col, width=2, tags="din")
+    def dibuja_pj(self, pj, cx, pies, dir, j=None, t=0, escala=1.0, forzar=None):
+        """Dibuja un personaje con los pies en (cx, pies). j=None para los menús."""
+        dibujar_personaje(self.c, pj, cx, pies, dir, j, t, escala, forzar)
 
     # ------------------------------------------------------------ marcadores
     def corazon(self, x, y, lleno, tam=9):
@@ -1809,6 +2500,7 @@ class Vista:
         for j in m.jugadores:
             self.personaje(j, cam, m.t)
         self.efectos(m, cam)
+        self.frente(m, cap, cam, m.t)
         self.hud(m, titulo)
         if m.modo == "ritmo":
             r = 5 + pulso * 7
@@ -2069,19 +2761,21 @@ class Juego:
             sel = i == self.sel
             c.create_rectangle(x0, 110 + (-8 if sel else 0), x0 + 168, 480, fill="#fff7e6" if sel else "#d9cfe8",
                                outline="#ffe36e" if sel else "#6a5a90", width=4 if sel else 2, tags="din")
-            j = Jugador(0, pj, 0, 0)
-            j.suelo, j.vx = True, 0
-            v.dibuja_pj(pj, x0 + 84, 230 + math.sin(self.t * 0.1 + i) * (3 if sel else 0), 1, j, self.t, 2.2)
+            # vista previa animada: quieto, corre, salta, planea, golpea...
+            muestra = ("quieto", "corre", "sube", "planeo", "golpe", "deslizar", "picado")
+            est = muestra[(self.t // 54) % len(muestra)] if sel else "quieto"
+            v.dibuja_pj(pj, x0 + 84, 240 + (math.sin(self.t * 0.1 + i) * 3 if sel else 0), 1, None,
+                        self.t, 2.2, est)
             v.texto(x0 + 84, 268, pj["nombre"], 17, NEGRO, sombra=False)
             v.texto(x0 + 84, 292, pj["desc"], 10, "#4a3a70", sombra=False, negrita=False)
-            for k, (nom, val) in enumerate((("Velocidad", pj["vel"]), ("Salto", pj["salto"]),
-                                            ("Planeo", pj["planeo"]), ("Fuerza", pj["fuerza"]))):
-                y = 330 + k * 34
-                v.texto(x0 + 12, y, nom, 10, "#4a3a70", "w", sombra=False)
-                c.create_rectangle(x0 + 12, y + 10, x0 + 156, y + 18, fill="#bdb0d6", outline="", tags="din")
-                ancho = 144 * max(0.1, min(1.0, (val - 0.6) / 1.1))
-                c.create_rectangle(x0 + 12, y + 10, x0 + 12 + ancho, y + 18, fill=pj["bufanda"], outline="", tags="din")
-        v.texto(ANCHO / 2, ALTO - 30, "← →  elegir   ·   X o Enter aceptar   ·   Esc volver", 12, "#f5f0ff", negrita=False)
+            for k, (nom, val) in enumerate((("Salto", pj["salto"]), ("Planeo", pj["planeo"]),
+                                            ("Golpe", pj["golpe"]))):
+                y = 330 + k * 42
+                v.texto(x0 + 12, y, nom, 10, "#8a6ab0", "w", sombra=False)
+                v.texto(x0 + 12, y + 17, val, 11, "#2a1a50", "w", sombra=False, negrita=False)
+        v.texto(ANCHO / 2, ALTO - 46, "Todos miden y corren igual: solo cambia cómo saltan, planean y pegan.", 12,
+                "#f5f0ff", negrita=False)
+        v.texto(ANCHO / 2, ALTO - 22, "← →  elegir   ·   X o Enter aceptar   ·   Esc volver", 12, "#f5f0ff", negrita=False)
 
     # ------------------------------------------------------------ galería
     def ir_galeria(self, conservar=False):
