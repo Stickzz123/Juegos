@@ -23,11 +23,17 @@ Modos
         persona en el mismo teclado (Jugador 2): se elige en la ficha del partido.
 
 Online (red local)
-    Botón «Online (O)» del menú: dos ordenadores de la misma wifi, 1 contra 1. Necesita red.py
-    (va junto a Juegos.py). El que crea la partida (el anfitrión) elige las reglas y simula el partido;
-    el otro manda sus teclas y ve lo que pasa. Sin pausa: Esc dos veces seguidas = abandonar (y perder).
-    Al acabar, revancha (cambiando de lado) o volver al menú. No cuenta para la historia: tiene sus
-    propias estadísticas.
+    Botón «Online (O)» del menú: dos ordenadores de la misma wifi. Necesita red.py (va junto a Juegos.py).
+    El que crea la partida (el anfitrión) elige el modo y las reglas y simula el partido; el otro manda
+    sus teclas y ve lo que pasa. Modos:
+        1 contra 1        tú contra tu amigo
+        2 contra 2        cada uno con un bot de compañero
+        Historia juntos   los dos en el mismo equipo contra los bots, en un partido de dos de la historia.
+                          Al ganar, cada uno se lleva las estrellas en SU historia (solo si ya había
+                          llegado a ese partido). Los diálogos no salen en online.
+    Sin pausa: Esc dos veces seguidas = abandonar (en 1 contra 1 y 2 contra 2 cuenta como derrota).
+    Al acabar, revancha (cambiando de lado; en la historia, repetir), cambiar el modo o volver al menú.
+    Si alguien se desconecta, el partido termina y no se guarda nada de la historia.
 
 Skins
     Campos y balones (se desbloquean con estrellas de la historia y victorias contra el bot)
@@ -425,9 +431,14 @@ OPC_ONLINE = {
     "porterias": [("Normales", (1.0, 1.0)), ("Diminutas", (0.65, 0.65)), ("Enormes", (1.6, 1.6))],
     "bola": [("Normal", R_BOLA), ("Gigante", 17), ("Minúsculo", 6)],
     "hielo": [("Césped", False), ("Hielo", True)],
+    "dif": [("Fáciles", 0.0), ("Normales", 0.5), ("Difíciles", 1.0)],     # los bots (solo en 2 contra 2)
 }
-NOMBRE_OPC = {"tiempo": "Duración", "goles": "Goles", "porterias": "Porterías", "bola": "Balón", "hielo": "Suelo"}
-SEL_ONLINE = {"tiempo": 1, "goles": 1, "porterias": 0, "bola": 0, "hielo": 0}     # lo que sale al principio
+NOMBRE_OPC = {"tiempo": "Duración", "goles": "Goles", "porterias": "Porterías", "bola": "Balón", "hielo": "Suelo",
+              "dif": "Bots"}
+SEL_ONLINE = {"tiempo": 1, "goles": 1, "porterias": 0, "bola": 0, "hielo": 0, "dif": 1}   # lo que sale al principio
+# los modos online: (clave, nombre). En "historia" los dos juegan juntos un partido de dos de la historia.
+MODOS_ONLINE = [("1v1", "1 contra 1"), ("2v2", "2 contra 2"), ("historia", "Historia juntos")]
+RETOS_JUNTOS = [r["gi"] for r in RETOS if r["aliados"] >= 2]     # los partidos de la historia para dos
 ESTADOS_PARTIDO = ["cuenta", "juego", "gol", "fin"]                               # (en las fotos van como número)
 
 AYUDA = [
@@ -496,6 +507,11 @@ def estrellas_texto(n):
     return "★" * n + "☆" * (3 - n)
 
 
+def titulo_historia(ganador):
+    """El título del final de un partido de la historia (tu equipo es el 0)."""
+    return "¡Victoria!" if ganador == 0 else ("¡Empate!" if ganador is None else "Derrota")
+
+
 def params_bot(dif):
     """Cómo juega un bot con dificultad dif (de 0 a 1): mezcla las filas de BOT."""
     dif = limitar(dif, 0.0, 1.0)
@@ -531,11 +547,13 @@ def rarezas(r):
     return extras
 
 
-def texto_reglas(r, companero="bot"):
-    """Las reglas de un partido de la historia, en frases cortas."""
+def texto_reglas(r, companero="bot", amigo=None):
+    """Las reglas de un partido de la historia, en frases cortas. amigo = tu compañero online."""
     a, b = r["aliados"], r["rivales"]
     quien = "tú solo" if a == 1 else ("tú y Bruno, tu compañero bot" if companero == "bot" else
                                       "tú y el Jugador 2, en el mismo teclado")
+    if amigo and a >= 2:
+        quien = f"tú y {amigo}, cada uno en su ordenador"
     lineas = [f"{a} contra {b}  ({quien})"]
     lineas.append(f"Gana el primero que llegue a {r['goles']} goles, o quien vaya ganando a los "
                   f"{formato_tiempo(r['tiempo'])}")
@@ -561,9 +579,18 @@ def reglas_online(sel):
     return {k: OPC_ONLINE[k][i][1] for k, i in limpiar_sel(sel).items()}
 
 
-def texto_reglas_online(sel):
+def opciones_online(modo):
+    """Las reglas que se pueden cambiar en cada modo online (en la historia vienen del partido)."""
+    if modo == "historia":
+        return []
+    return [k for k in OPC_ONLINE if k != "dif" or modo == "2v2"]
+
+
+def texto_reglas_online(sel, modo="1v1"):
     sel = limpiar_sel(sel)
     partes = [OPC_ONLINE["tiempo"][sel["tiempo"]][0], OPC_ONLINE["goles"][sel["goles"]][0].lower()]
+    if modo == "2v2":
+        partes.insert(0, "2 contra 2 (bots " + OPC_ONLINE["dif"][sel["dif"]][0].lower() + ")")
     if sel["porterias"]:
         partes.append("porterías " + OPC_ONLINE["porterias"][sel["porterias"]][0].lower())
     if sel["bola"]:
@@ -576,6 +603,12 @@ def texto_reglas_online(sel):
 def evento_red(e):
     """Un evento del partido ("patada", x, y...) listo para mandarlo: con los números redondeados."""
     return [round(v, 1) if isinstance(v, float) else v for v in e]
+
+
+def limpiar_abiertos(lista):
+    """Los partidos de la historia que tiene abiertos el otro (llegan por la red, sin fiarse)."""
+    lista = lista if isinstance(lista, list) else []
+    return {v for v in lista[:len(RETOS)] if type(v) is int and 0 <= v < len(RETOS)}
 
 
 # ---------------------------------------------------------------- guardado por usuario
@@ -1415,6 +1448,11 @@ class Juego:
         self.lado = 0               # el equipo del anfitrión (0 = izquierda); cambia en cada revancha
         self.mi_eq = 0              # el equipo que manejo yo
         self.sel_online = dict(SEL_ONLINE)
+        self.modo_online = "1v1"    # 1v1, 2v2 o historia (los dos juntos)
+        self.reto_online = None     # el partido de la historia que se juega online (su número en RETOS)
+        self.abiertos_rival = set() # los partidos de la historia que tiene abiertos el otro
+        self.mi_control = "j1"      # mi ficha online: j1 = el anfitrión, j2 = el invitado
+        self.otro_nombre = ""       # el nombre del otro jugador online
         self.rival_fuera = self.quiero_revancha = self.quiere_revancha = self.resultado_online = False
         self.teclas_rival, self.env_teclas, self.t_env = [0] * 5, None, 0.0
         self.ev_pend, self.n_paso, self.objetivos, self.desde_foto, self.esc_t = [], 0, None, 0, 0.0
@@ -1443,7 +1481,7 @@ class Juego:
             if self.modo == "online" and self.estado == "partido" and not self.resultado_online:
                 self.enviar("abandono")
                 self.resultado_online = True
-                self.contar_online(1 - self.mi_eq, self.partido.marcador)
+                self.contar_abandono()
             self.cerrar_red()
         guardar_datos(self.ruta, self.datos)
         self.root.destroy()
@@ -1512,10 +1550,7 @@ class Juego:
         elif s == "rapida" and k in ("1", "2", "3", "4"):
             self.empezar_rapida(MODOS[int(k) - 1]["clave"])
         elif s == "online_reglas":
-            if k in ("return", "kp_enter"):
-                self.empezar_online()
-            elif k in ("1", "2", "3", "4", "5"):
-                self.cambiar_regla_online(list(OPC_ONLINE)[int(k) - 1])
+            self.tecla_reglas_online(k)
         elif s == "mapa":
             self.tecla_mapa(k)
         elif s == "skins":
@@ -1574,12 +1609,13 @@ class Juego:
                 return
 
     def leer_teclas(self):
-        """Pone en cada jugador humano lo que están pulsando sus teclas (online: las del rival llegan por red)."""
+        """Pone en cada jugador humano lo que están pulsando sus teclas. Online (solo lo hace el anfitrión):
+        j1 es el anfitrión, con sus teclas, y j2 el invitado, con las que llegan por la red."""
         for j in self.partido.jugadores:
             if j.control == "bot":
                 continue
             if self.modo == "online":
-                d = self.teclas_de([MAPA_J1, MAPA_J2]) if j.equipo == self.mi_eq else self.teclas_rival
+                d = self.teclas_de([MAPA_J1, MAPA_J2]) if j.control == "j1" else self.teclas_rival
             elif self.dos_humanos:
                 d = self.teclas_de([MAPA_J1 if j.control == "j1" else MAPA_J2])
             else:
@@ -1879,16 +1915,16 @@ class Juego:
         self.empezar_conexion(con)
 
     def empezar_conexion(self, con):
-        """Ya hay conexión: el anfitrión elige las reglas y el invitado espera."""
+        """Ya hay conexión: el anfitrión elige el modo y las reglas y el invitado espera."""
         self.con, self.modo, self.lado = con, "online", 0
         self.rival_fuera = self.quiero_revancha = self.quiere_revancha = False
         self.hover = None
+        self.abiertos_rival = set()
         if con.rol == "anfitrion":
             self.estado = "online_reglas"
             self.dibujar_online_reglas()
         else:
-            self.estado = "online_espera"
-            self.dibujar_online_espera()
+            self.esperar_reglas()
 
     def enviar(self, t, **datos):
         """Manda un mensaje al rival sin que un fallo de red pueda romper nada."""
@@ -1920,32 +1956,134 @@ class Juego:
         return (f"Online: {o['jugadas']} jugadas  ·  {o['ganadas']} ganadas  ·  {o['perdidas']} perdidas  ·  "
                 f"{o['empates']} empates  ·  goles {o['gf']}-{o['gc']}")
 
-    # --- antes de empezar: reglas (anfitrión) y espera (invitado)
+    # --- antes de empezar: modo y reglas (anfitrión) y espera (invitado)
+    def esperar_reglas(self):
+        """(Invitado) A esperar a que el anfitrión elija. Le cuenta qué partidos de la historia tiene abiertos."""
+        self.partido = None
+        self.quiero_revancha = self.quiere_revancha = False
+        self.aplicar_skins()
+        self.enviar("progreso", abiertos=[i for i in range(len(RETOS)) if self.desbloqueado(i)])
+        self.estado = "online_espera"
+        self.hover = None
+        self.dibujar_online_espera()
+
+    def tecla_reglas_online(self, k):
+        claves = opciones_online(self.modo_online)
+        if k in ("return", "kp_enter"):
+            self.empezar_online()
+        elif k == "m":
+            i = [c for c, _ in MODOS_ONLINE].index(self.modo_online)
+            self.cambiar_modo_online(MODOS_ONLINE[(i + 1) % len(MODOS_ONLINE)][0])
+        elif k in ("left", "right") and self.modo_online == "historia":
+            self.elegir_reto(1 if k == "right" else -1)
+        elif k.isdigit() and 1 <= int(k) <= len(claves):
+            self.cambiar_regla_online(claves[int(k) - 1])
+
     def cambiar_regla_online(self, k):
         self.sel_online[k] = (self.sel_online[k] + 1) % len(OPC_ONLINE[k])
         self.dibujar_online_reglas()
 
+    def cambiar_modo_online(self, modo):
+        self.modo_online = modo
+        if modo == "historia":
+            self.mover_reto(0)
+        self.hover = None
+        self.dibujar_online_reglas()
+
+    def retos_juntos(self):
+        """Los partidos de dos que se pueden jugar juntos: los que tenga abiertos cualquiera de los dos."""
+        return [i for i in RETOS_JUNTOS if self.desbloqueado(i) or i in self.abiertos_rival]
+
+    def mover_reto(self, d):
+        """Pasa al partido anterior (d = -1) o al siguiente (d = 1). Si el elegido no vale, coge el más
+        avanzado que tengan los dos (o, si no hay, el más avanzado de uno de ellos)."""
+        lista = self.retos_juntos()
+        if not lista:
+            self.reto_online = None
+        elif self.reto_online not in lista:
+            los_dos = [i for i in lista if self.desbloqueado(i) and i in self.abiertos_rival]
+            self.reto_online = max(los_dos or lista)
+        else:
+            self.reto_online = lista[(lista.index(self.reto_online) + d) % len(lista)]
+
+    def elegir_reto(self, d):
+        self.mover_reto(d)
+        self.dibujar_online_reglas()
+
+    def texto_cuenta(self, i):
+        """Para quién cuenta el partido i de la historia si se juega juntos."""
+        yo, el, rival = self.desbloqueado(i), i in self.abiertos_rival, self.con.rival
+        if yo and el:
+            return "Si ganáis, las estrellas cuentan en la historia de los dos"
+        if yo:
+            return f"Cuenta solo para tu historia ({rival} aún no ha llegado a este partido)"
+        return f"Cuenta solo para la historia de {rival} (tú aún no has llegado a este partido)"
+
     def dibujar_online_reglas(self):
-        """(Anfitrión) Las reglas de la partida online. El rival las recibe al empezar."""
+        """(Anfitrión) El modo y las reglas de la partida online. El otro los recibe al empezar."""
         self.fondo_cesped()
-        self.titulo("PARTIDA ONLINE", 52, 34)
-        self.texto(CX, 94, f"Contra {self.con.rival}  ·  Tú eliges las reglas", 14, TEXTO_SUAVE, negrita=False)
-        for i, k in enumerate(OPC_ONLINE):
-            y = 122 + i * 56
-            valor = OPC_ONLINE[k][self.sel_online[k]][0]
-            self.boton(250, y, 710, y + 46, f"{i + 1}   {NOMBRE_OPC[k]}:  ◀  {valor}  ▶",
-                       lambda k=k: self.cambiar_regla_online(k), 15)
-        lado = "la izquierda (atacas hacia la derecha)" if self.lado == 0 else "la derecha (atacas hacia la izquierda)"
-        self.texto(CX, 418, f"1 contra 1  ·  Tú juegas en {lado}", 12, "white", negrita=False)
-        self.texto(CX, 440, "Sin pausa  ·  Esc dos veces: abandonar  ·  Si hay empate, gol de oro", 12, "white",
+        self.titulo("PARTIDA ONLINE", 42, 32)
+        self.texto(CX, 78, f"Con {self.con.rival}  ·  Tú eliges el modo y las reglas", 13, TEXTO_SUAVE,
                    negrita=False)
+        for i, (clave, nombre) in enumerate(MODOS_ONLINE):
+            x0 = 165 + i * 215
+            self.boton(x0, 98, x0 + 200, 140, nombre, lambda clave=clave: self.cambiar_modo_online(clave), 15,
+                       activo=clave == self.modo_online)
+        if self.modo_online == "historia":
+            self.dibujar_reto_online()
+            teclas = "◀ ▶: elegir partido"
+        else:
+            self.dibujar_opciones_online()
+            teclas = f"1 a {len(opciones_online(self.modo_online))}: cambiar reglas"
         self.boton(250, 470, 470, 522, "¡A jugar!", self.empezar_online, 16)
         self.boton(490, 470, 710, 522, "Cancelar", self.dejar_online, 16)
-        self.texto(CX, 552, "Enter: jugar  ·  1 a 5: cambiar reglas  ·  Esc: cancelar", 11, TEXTO_SUAVE, negrita=False)
+        self.texto(CX, 552, f"Enter: jugar  ·  M: cambiar de modo  ·  {teclas}  ·  Esc: cancelar", 11,
+                   TEXTO_SUAVE, negrita=False)
         self.texto(CX, 584, self.texto_stats_online(), 11, TEXTO_SUAVE, negrita=False)
 
+    def dibujar_opciones_online(self):
+        """(Anfitrión, 1 contra 1 y 2 contra 2) Los botones de las reglas, en dos columnas."""
+        for i, k in enumerate(opciones_online(self.modo_online)):
+            x0, y = 120 + (i % 2) * 370, 160 + (i // 2) * 54
+            valor = OPC_ONLINE[k][self.sel_online[k]][0]
+            self.boton(x0, y, x0 + 350, y + 44, f"{i + 1}   {NOMBRE_OPC[k]}:  ◀  {valor}  ▶",
+                       lambda k=k: self.cambiar_regla_online(k), 14)
+        lado = "la izquierda (atacas hacia la derecha)" if self.lado == 0 else "la derecha (atacas hacia la izquierda)"
+        quien = "1 contra 1" if self.modo_online == "1v1" else \
+            f"2 contra 2: tú y un bot contra {self.con.rival} y otro bot"
+        self.texto(CX, 352, quien, 14, "white")
+        self.texto(CX, 382, f"Tú juegas en {lado}", 12, "white", negrita=False)
+        self.texto(CX, 408, "Sin pausa  ·  Esc dos veces: abandonar (pierdes)  ·  Si hay empate, gol de oro", 12,
+                   "white", negrita=False)
+
+    def dibujar_reto_online(self):
+        """(Anfitrión, historia juntos) El partido de la historia que vais a jugar los dos."""
+        c = self.canvas
+        c.create_rectangle(120, 152, 840, 458, fill=PANEL, outline=ORO, width=3)
+        if self.reto_online not in self.retos_juntos():
+            self.mover_reto(0)
+        if self.reto_online is None:
+            self.texto(CX, 280, "Ninguno de los dos ha llegado aún a un partido de dos en la historia.", 14,
+                       "white", sombra=False)
+            self.texto(CX, 312, "(el primero es «Un compañero nuevo», el partido 3 del capítulo 1)", 12,
+                       TEXTO_SUAVE, sombra=False, negrita=False)
+            return
+        r = RETOS[self.reto_online]
+        self.boton(140, 164, 190, 206, "◀", lambda: self.elegir_reto(-1), 16)
+        self.boton(770, 164, 820, 206, "▶", lambda: self.elegir_reto(1), 16)
+        self.texto(CX, 172, f"CAPÍTULO {r['cap'] + 1}: {HISTORIA[r['cap']]['nombre'].upper()}  ·  "
+                            f"PARTIDO {r['num']}", 11, ORO, sombra=False)
+        self.texto(CX, 197, r["titulo"], 18, "white", sombra=False)
+        self.mini_equipos(CX, 238, r, 16, letras=["TÚ", self.con.rival[:2].upper()])
+        for k, linea in enumerate(texto_reglas(r, amigo=self.con.rival)):
+            self.texto(CX, 278 + k * 24, linea, 12, "#e3cf9a" if linea.startswith("Ojo") else "white",
+                       sombra=False, negrita=False)
+        self.texto(CX, 406, "Los dos en el mismo equipo contra los bots  ·  En online no salen los diálogos", 11,
+                   TEXTO_SUAVE, sombra=False, negrita=False)
+        self.texto(CX, 434, self.texto_cuenta(self.reto_online), 12, ORO, sombra=False)
+
     def dibujar_online_espera(self):
-        """(Invitado) Esperando a que el anfitrión elija las reglas."""
+        """(Invitado) Esperando a que el anfitrión elija el modo y las reglas."""
         c = self.canvas
         self.fondo_cesped()
         self.titulo("PARTIDA ONLINE", 80, 36)
@@ -1956,28 +2094,46 @@ class Juego:
         self.texto(330, 292, self.usuario[:16], 13, "white")
         self.texto(630, 292, self.con.rival[:16], 13, "white")
         self.texto(CX, 344, f"Conectado con {self.con.rival}", 15, "white")
-        self.texto(CX, 380, f"Esperando a que {self.con.rival} elija las reglas...", 13, TEXTO_SUAVE, negrita=False)
+        self.texto(CX, 380, f"Esperando a que {self.con.rival} elija el modo y las reglas...", 13, TEXTO_SUAVE,
+                   negrita=False)
         self.boton(380, 446, 580, 494, "Salir", self.dejar_online, 15)
         self.texto(CX, 528, "Esc: salir", 11, TEXTO_SUAVE, negrita=False)
         self.texto(CX, 584, self.texto_stats_online(), 11, TEXTO_SUAVE, negrita=False)
 
     # --- empezar el partido (los dos)
     def empezar_online(self):
-        """(Anfitrión) Manda las reglas y el lado al rival y empieza."""
+        """(Anfitrión) Manda el modo, las reglas y el lado al otro, y empieza."""
         if self.con is None or self.con.rol != "anfitrion":
             return
-        self.enviar("inicio", reglas=dict(self.sel_online), lado=self.lado)
-        self.iniciar_online(self.sel_online, self.lado)
+        if self.modo_online == "historia" and self.reto_online not in self.retos_juntos():
+            return                                      # (no hay ningún partido de la historia para jugar)
+        reto = self.reto_online if self.modo_online == "historia" else None
+        self.enviar("inicio", reglas=dict(self.sel_online), lado=self.lado, modo=self.modo_online, reto=reto)
+        self.iniciar_online(self.sel_online, self.lado, self.modo_online, reto)
 
-    def iniciar_online(self, sel, lado):
-        """Prepara el partido online. lado = el equipo del anfitrión (0 = izquierda, 1 = derecha)."""
+    def recibir_inicio(self, m):
+        """(Invitado) El anfitrión ha elegido: se prepara el mismo partido."""
+        modo = m.get("modo") if m.get("modo") in [c for c, _ in MODOS_ONLINE] else "1v1"
+        lado = m.get("lado") if m.get("lado") in (0, 1) else 0
+        reto = m.get("reto")
+        if modo == "historia" and (type(reto) is not int or reto not in RETOS_JUNTOS):
+            return self.dejar_online("La partida que ha elegido tu amigo no es válida.")
+        self.iniciar_online(limpiar_sel(m.get("reglas")), lado, modo, reto if modo == "historia" else None)
+
+    def iniciar_online(self, sel, lado, modo="1v1", reto=None):
+        """Prepara el partido online. lado = el equipo del anfitrión (0 = izquierda, 1 = derecha).
+        El anfitrión maneja la ficha j1 y el invitado la j2; las demás, los bots. En la historia juntos
+        los dos van en el equipo de la izquierda, como en la historia normal."""
         anfitrion = self.con.rol == "anfitrion"
-        self.sel_online, self.lado = dict(sel), lado
-        self.mi_eq = lado if anfitrion else 1 - lado
-        anf, inv = (self.usuario, self.con.rival) if anfitrion else (self.con.rival, self.usuario)
-        nombres = ["", ""]
-        nombres[lado], nombres[1 - lado] = anf[:14], inv[:14]
-        cfg = dict(reglas_online(self.sel_online), equipos=(["j1"], ["j2"]), nombres=nombres)
+        self.sel_online, self.lado, self.modo_online, self.reto_online = dict(sel), lado, modo, reto
+        self.mi_control = "j1" if anfitrion else "j2"
+        self.otro_nombre = self.con.rival
+        if modo == "historia":
+            self.mi_eq = 0
+            cfg = self.cfg_historia(reto, ["j1", "j2"])
+        else:
+            self.mi_eq = lado if anfitrion else 1 - lado
+            cfg = self.cfg_contra(lado, anfitrion)
         self.modo = "online"
         self.quiero_revancha = self.quiere_revancha = self.resultado_online = False
         self.teclas_rival, self.env_teclas, self.t_env = [0] * 5, None, 0.0
@@ -1987,9 +2143,27 @@ class Juego:
         self.colores = [mio, suyo] if self.mi_eq == 0 else [suyo, mio]
         self.iniciar_partido(cfg)
 
+    def cfg_contra(self, lado, anfitrion):
+        """El partido online de uno contra otro: 1 contra 1, o 2 contra 2 con un bot cada uno."""
+        anf, inv = (self.usuario, self.con.rival) if anfitrion else (self.con.rival, self.usuario)
+        dos = self.modo_online == "2v2"
+        equipos, nombres = [[], []], ["", ""]
+        equipos[lado], equipos[1 - lado] = ["j1"] + ["bot"] * dos, ["j2"] + ["bot"] * dos
+        nombres[lado], nombres[1 - lado] = (f"{anf[:10]} + bot", f"{inv[:10]} + bot") if dos else (anf[:14], inv[:14])
+        return dict(reglas_online(self.sel_online), equipos=tuple(equipos), nombres=nombres)
+
+    def juntos(self):
+        """¿Se está jugando la historia juntos (los dos en el mismo equipo)?"""
+        return self.modo == "online" and self.modo_online == "historia"
+
+    def texto_partida_online(self):
+        if self.juntos():
+            return f"Historia juntos: {RETOS[self.reto_online]['titulo']}"
+        return texto_reglas_online(self.sel_online, self.modo_online)
+
     # --- cada paso
     def red_online(self):
-        """Lee lo que ha llegado del rival y lo aplica (sin esperar nunca)."""
+        """Lee lo que ha llegado del otro y lo aplica (sin esperar nunca)."""
         try:
             mensajes = self.con.recibir()
         except Exception:
@@ -2001,21 +2175,26 @@ class Juego:
                 self.mensaje_online(m)
 
     def mensaje_online(self, m):
-        t = m.get("t")
+        t, anfitrion = m.get("t"), self.con.rol == "anfitrion"
         if t == "_desconectado":
             self.rival_se_va(abandono=False)
         elif t == "abandono":
             self.rival_se_va(abandono=True)
-        elif t == "inicio" and self.con.rol == "invitado":
-            lado = m.get("lado") if m.get("lado") in (0, 1) else 0
-            self.iniciar_online(limpiar_sel(m.get("reglas")), lado)
-        elif t == "teclas" and self.con.rol == "anfitrion":
+        elif t == "inicio" and not anfitrion:
+            self.recibir_inicio(m)
+        elif t == "progreso" and anfitrion:
+            self.abiertos_rival = limpiar_abiertos(m.get("abiertos"))
+            if self.estado == "online_reglas":
+                self.dibujar_online_reglas()
+        elif t == "reglas" and not anfitrion and self.estado in ("fin", "online_espera"):
+            self.esperar_reglas()
+        elif t == "teclas" and anfitrion:
             d = m.get("d")
             if isinstance(d, list) and len(d) == 5:
                 self.teclas_rival = [1 if v else 0 for v in d]
-        elif t == "foto" and self.con.rol == "invitado" and self.estado == "partido":
+        elif t == "foto" and not anfitrion and self.estado == "partido":
             self.aplicar_foto(m)
-        elif t == "fin" and self.con.rol == "invitado" and self.estado == "partido":
+        elif t == "fin" and not anfitrion and self.estado == "partido":
             g = m.get("g") if m.get("g") in (0, 1) else None
             mm = m.get("m")
             if isinstance(mm, list) and len(mm) == 2 and all(type(v) is int for v in mm):
@@ -2088,19 +2267,31 @@ class Juego:
         else:
             self.esc_t = ahora
 
+    def contar_abandono(self):
+        """Abandonar cuenta como derrota en 1 contra 1 y 2 contra 2. En la historia juntos no cuenta nada."""
+        if not self.juntos():
+            self.contar_online(1 - self.mi_eq, self.partido.marcador)
+
     def abandonar(self):
-        """Dejar el partido a medias: cuenta como derrota y se avisa al rival."""
+        """Dejar el partido a medias: se avisa al otro."""
         self.enviar("abandono")
         if not self.resultado_online:
             self.resultado_online = True
-            self.contar_online(1 - self.mi_eq, self.partido.marcador)
-        self.dejar_online("Has abandonado el partido online: cuenta como derrota.")
+            self.contar_abandono()
+        aviso = ("Has abandonado el partido: no cuenta para la historia." if self.juntos() else
+                 "Has abandonado el partido online: cuenta como derrota.")
+        self.dejar_online(aviso)
 
     def rival_se_va(self, abandono):
-        texto = "Tu rival ha abandonado el partido." if abandono else "Tu rival se ha desconectado."
+        """El otro ha abandonado o se ha cortado la conexión. En la historia juntos no se guarda nada."""
+        juntos = self.juntos() and self.estado in ("partido", "fin")
+        quien = "Tu compañero" if juntos else "Tu rival"
+        texto = f"{quien} ha abandonado el partido." if abandono else f"{quien} se ha desconectado."
         self.rival_fuera = True
         self.cerrar_red()
-        if self.estado == "partido":
+        if self.estado == "partido" and juntos:
+            self.terminar_online(None, self.partido.marcador, texto + " No cuenta para la historia.")
+        elif self.estado == "partido":
             self.terminar_online(self.mi_eq, self.partido.marcador, texto + " ¡Ganas tú!")
         elif self.estado == "fin":
             self.ops_online()
@@ -2110,20 +2301,42 @@ class Juego:
 
     # --- fin y revancha
     def terminar_online(self, ganador, m, motivo=""):
-        """Pantalla final online (igual en los dos) y estadísticas aparte (no cuentan para la historia)."""
+        """Pantalla final online (igual en los dos). 1 contra 1 y 2 contra 2 tienen sus estadísticas; en la
+        historia juntos cada uno apunta las estrellas en su propia historia."""
         if self.resultado_online:
             return
         self.resultado_online = True
-        self.contar_online(ganador, m)
         p = self.partido
         p.estado = "fin"
-        self.fin_titulo = "¡Empate!" if ganador is None else ("¡Has ganado!" if ganador == self.mi_eq else
-                                                               "Has perdido")
         self.fin_base = [(f"{p.nombres[0]}  {m[0]} - {m[1]}  {p.nombres[1]}", "white")]
-        if motivo:
-            self.fin_base.append((motivo, ORO))
+        if self.juntos():
+            self.fin_juntos(ganador, m, motivo)
+        else:
+            self.contar_online(ganador, m)
+            self.fin_titulo = "¡Empate!" if ganador is None else ("¡Has ganado!" if ganador == self.mi_eq else
+                                                                   "Has perdido")
+            if motivo:
+                self.fin_base.append((motivo, ORO))
         self.ops_online()
         self.mostrar_fin()
+
+    def fin_juntos(self, ganador, m, motivo):
+        """(Historia juntos) Si alguien se ha ido, no se guarda nada. Si no, las estrellas van a MI historia,
+        pero solo si ya había llegado a ese partido (así nadie se salta partidos)."""
+        if motivo:
+            self.fin_titulo = "Partido terminado"
+            self.fin_base.append((motivo, ORO))
+            return
+        i = self.reto_online
+        self.fin_titulo = titulo_historia(ganador)
+        if not self.desbloqueado(i):
+            self.fin_base.append(("Para ti no cuenta: aún no has llegado a este partido en tu historia.",
+                                  TEXTO_SUAVE))
+            return
+        antes = self.libres()
+        self.fin_base += self.apuntar_historia(i, ganador, m)
+        self.fin_base += self.aviso_skins(antes)
+        self.guardar()
 
     def contar_online(self, ganador, m):
         d, mi = self.datos["online"], self.mi_eq
@@ -2138,20 +2351,29 @@ class Juego:
 
     def ops_online(self):
         """Los textos y botones de la pantalla final online, según cómo va la revancha."""
-        rival = self.con.rival if self.con is not None else "Tu rival"
+        juntos = self.juntos()
+        otra = "repetir el partido" if juntos else "la revancha"
         lineas = list(self.fin_base)
         if self.rival_fuera:
-            lineas.append(("Tu rival ya no está: no se puede jugar la revancha.", TEXTO_SUAVE))
+            quien = "Tu compañero" if juntos else "Tu rival"
+            lineas.append((f"{quien} ya no está: no se puede jugar {otra}.", TEXTO_SUAVE))
             ops = [("Volver al menú", self.dejar_online)]
         else:
+            rival = self.con.rival
             if self.quiero_revancha and self.quiere_revancha:
-                lineas.append(("¡Revancha! Preparando el partido...", ORO))
+                lineas.append(("¡Otra vez! Preparando el partido...", ORO))
             elif self.quiero_revancha:
-                lineas.append((f"Esperando a que {rival} acepte la revancha...", TEXTO_SUAVE))
+                lineas.append((f"Esperando a que {rival} acepte...", TEXTO_SUAVE))
             elif self.quiere_revancha:
-                lineas.append((f"{rival} quiere la revancha (cambiando de lado)", ORO))
-            primero = "Aceptar revancha" if self.quiere_revancha else "Revancha"
-            ops = [(primero, self.pedir_revancha), ("Volver al menú", self.dejar_online)]
+                lineas.append((f"{rival} quiere {otra}" + ("" if juntos else " (cambiando de lado)"), ORO))
+            if juntos:
+                primero = "Aceptar" if self.quiere_revancha else "Repetir"
+            else:
+                primero = "Aceptar revancha" if self.quiere_revancha else "Revancha"
+            ops = [(primero, self.pedir_revancha)]
+            if self.con.rol == "anfitrion":
+                ops.append(("Cambiar modo", self.volver_a_reglas))
+            ops.append(("Volver al menú", self.dejar_online))
         self.fin_lineas, self.fin_ops = lineas, ops
 
     def pedir_revancha(self):
@@ -2162,14 +2384,28 @@ class Juego:
         self.revancha_cambia()
 
     def revancha_cambia(self):
-        """Uno ha pedido revancha: si los dos quieren, el anfitrión empieza otra con los lados cambiados."""
+        """Uno ha pedido revancha: si los dos quieren, el anfitrión empieza otra (con los lados cambiados,
+        salvo en la historia juntos, que se repite igual)."""
         if self.estado != "fin" or self.modo != "online":
             return
         if self.quiero_revancha and self.quiere_revancha and self.con is not None and self.con.rol == "anfitrion":
-            self.lado = 1 - self.lado
+            if not self.juntos():
+                self.lado = 1 - self.lado
             return self.empezar_online()
         self.ops_online()
         self.dibujar_fin()
+
+    def volver_a_reglas(self):
+        """(Anfitrión) Después de un partido, elegir otro modo o reglas sin desconectarse."""
+        if self.con is None or self.rival_fuera or self.estado != "fin":
+            return
+        self.enviar("reglas")
+        self.partido = None
+        self.quiero_revancha = self.quiere_revancha = False
+        self.aplicar_skins()
+        self.estado = "online_reglas"
+        self.hover = None
+        self.dibujar_online_reglas()
 
     # ---------------------------------------------------------- partida rápida
     def mostrar_rapida(self):
@@ -2314,12 +2550,13 @@ class Juego:
                       width=176, justify="center", fill="#e3cf9a", font=(FUENTE, 9, "bold"))
         c.create_text(xm, y0 + 172, text=estrellas_texto(est), fill=ORO if est else gris, font=(FUENTE, 17))
 
-    def mini_equipos(self, xm, y, r, radio, companero="bot"):
+    def mini_equipos(self, xm, y, r, radio, companero="bot", letras=None):
         """Las fichas de los dos equipos de un partido (rojo = el tuyo) con un VS en medio."""
         paso = radio * 2 + 4
-        letras = ["TÚ", "J2" if companero == "humano" else "B"] if radio >= 14 else []
-        if letras and companero == "humano" and r["aliados"] >= 2:
-            letras[0] = "J1"
+        if letras is None:
+            letras = ["TÚ", "J2" if companero == "humano" else "B"] if radio >= 14 else []
+            if letras and companero == "humano" and r["aliados"] >= 2:
+                letras[0] = "J1"
         for k in range(r["aliados"]):
             self.ficha(xm - 22 - radio - k * paso, y, radio, 0, letras[k] if k < len(letras) else "")
         for k in range(r["rivales"]):
@@ -2502,16 +2739,18 @@ class Juego:
     def empezar_historia(self, i):
         r = RETOS[i]
         self.modo, self.nreto = "historia", i
-        equipo = HISTORIA[r["cap"]]["equipo"]
         mios = ["j1"] + ["bot"] * (r["aliados"] - 1)
         if r["aliados"] >= 2 and self.companero() == "humano":
             mios[1] = "j2"                                  # el compañero es otra persona
-        equipos = (mios, ["bot"] * r["rivales"])
-        self.iniciar_partido({"equipos": equipos, "nombres": [equipo, r["rival"]], "dif": r["dif"],
-                              "dif_aliado": r["dif"] * BRUNO,
-                              "goles": r["goles"], "tiempo": r["tiempo"],
-                              "porterias": r.get("porterias", (1.0, 1.0)), "hielo": r.get("hielo", False),
-                              "bola": r.get("bola", R_BOLA)})
+        self.iniciar_partido(self.cfg_historia(i, mios))
+
+    def cfg_historia(self, i, mios):
+        """La configuración del partido i de la historia. mios = quién lleva cada ficha de tu equipo."""
+        r = RETOS[i]
+        return {"equipos": (mios, ["bot"] * r["rivales"]), "nombres": [HISTORIA[r["cap"]]["equipo"], r["rival"]],
+                "dif": r["dif"], "dif_aliado": r["dif"] * BRUNO, "goles": r["goles"], "tiempo": r["tiempo"],
+                "porterias": r.get("porterias", (1.0, 1.0)), "hielo": r.get("hielo", False),
+                "bola": r.get("bola", R_BOLA)}
 
     def iniciar_partido(self, cfg):
         self.partido = Partido(cfg)
@@ -2571,8 +2810,8 @@ class Juego:
         ayuda = ("Jugador 1: W A S D + Espacio   ·   Jugador 2: flechas + Enter   ·   Esc: pausa"
                  if self.dos_humanos else "Muévete: W A S D o flechas   ·   Chuta: Espacio o Enter   ·   Esc: pausa")
         if self.modo == "online":
-            ayuda = f"Online  ·  {texto_reglas_online(self.sel_online)}  ·  Esc dos veces: abandonar"
-        self.texto(CX, 592, ayuda, 12, "white", negrita=False)
+            ayuda = f"Online  ·  {self.texto_partida_online()}  ·  Esc dos veces: abandonar"
+        self.texto(CX, 592, ayuda, 12 if len(ayuda) < 105 else 10, "white", negrita=False)
 
     def dibujar_red(self, xa, xb, mitad):
         c = self.canvas
@@ -2621,7 +2860,7 @@ class Juego:
             if j.control != "bot":
                 etiqueta = "TÚ" if len(humanos) == 1 else ("J1" if j.control == "j1" else "J2")
                 if self.modo == "online":
-                    etiqueta = "TÚ" if j.equipo == self.mi_eq else p.nombres[j.equipo][:10]
+                    etiqueta = "TÚ" if j.control == self.mi_control else self.otro_nombre[:10]
                 it["etq_s"] = c.create_text(0, 0, text=etiqueta, fill="#0a1a0e", font=(FUENTE, 10, "bold"))
                 it["etq"] = c.create_text(0, 0, text=etiqueta, fill="white", font=(FUENTE, 10, "bold"))
                 it["aviso_s"] = c.create_text(0, 0, text="¡SUELTA!", fill="#0a1a0e", font=(FUENTE, 11, "bold"),
@@ -2688,7 +2927,7 @@ class Juego:
             c.coords(it["etq"], x, y - ry - 13)
             c.coords(it["etq_s"], x + 1, y - ry - 12)
             ver = peso > 0.5 and (t // 15) % 2 == 0                 # "¡SUELTA!" parpadeando
-            ver = ver and (self.modo != "online" or j.equipo == self.mi_eq)     # (online, solo el tuyo)
+            ver = ver and (self.modo != "online" or j.control == self.mi_control)   # (online, solo el tuyo)
             if ver:
                 c.coords(it["aviso"], x, y - ry - 31)
                 c.coords(it["aviso_s"], x + 1, y - ry - 30)
@@ -2772,7 +3011,8 @@ class Juego:
             self.aviso_atasco -= 1
             peq = "¡Pii! Balón atascado: el árbitro lo saca"
         if self.modo == "online" and time.monotonic() - self.esc_t < ESC_ABANDONO:
-            peq = "Pulsa Esc otra vez para abandonar (perderás el partido)"
+            peq = ("Pulsa Esc otra vez para abandonar (no contará para la historia)" if self.juntos() else
+                   "Pulsa Esc otra vez para abandonar (perderás el partido)")
         self.poner(self.t_grande, grande, color)
         self.poner(self.t_grande_s, grande)
         self.poner(self.t_peq, peq)
@@ -2842,10 +3082,7 @@ class Juego:
             self.fin_historia(ganador, m)
         else:
             self.fin_rapida(ganador, m)
-        nuevas = [buscar_skin(cat, i)["nombre"] for cat, i in sorted(self.libres() - antes)]
-        if nuevas:
-            mas = f" (y {len(nuevas) - 1} más)" if len(nuevas) > 1 else ""
-            self.fin_lineas.append((f"¡Nueva skin: {nuevas[0]}{mas}! Mírala en Skins.", ORO))
+        self.fin_lineas += self.aviso_skins(antes)
         self.guardar()
         if self.modo == "historia" and ganador == 0:     # al ganar, primero lo que dicen después
             self.abrir_dialogo(RETOS[self.nreto]["despues"], lambda: self.mostrar_fin(True))
@@ -2875,28 +3112,41 @@ class Juego:
         self.fin_ops = [("Revancha", self.reiniciar_partido), ("Cambiar modo", self.mostrar_rapida),
                         ("Menú", self.mostrar_menu)]
 
-    def fin_historia(self, ganador, m):
-        r = RETOS[self.nreto]
+    def aviso_skins(self, antes):
+        """La línea de «¡Nueva skin!» si desde antes (lo que daba libres()) se ha desbloqueado alguna."""
+        nuevas = [buscar_skin(cat, i)["nombre"] for cat, i in sorted(self.libres() - antes)]
+        if not nuevas:
+            return []
+        mas = f" (y {len(nuevas) - 1} más)" if len(nuevas) > 1 else ""
+        return [(f"¡Nueva skin: {nuevas[0]}{mas}! Mírala en Skins.", ORO)]
+
+    def apuntar_historia(self, i, ganador, m):
+        """Apunta en mi historia el partido i (las estrellas, si se ha ganado) y devuelve las líneas
+        para la pantalla final. Lo usan la historia normal y la historia juntos (online)."""
+        r = RETOS[i]
         cap = HISTORIA[r["cap"]]
         lista = self.datos["historia"]["estrellas"]
+        if ganador != 0:
+            return [("No pasa nada: inténtalo otra vez.", TEXTO_SUAVE)]
+        sigue = i + 1 < len(RETOS)
+        nuevo = lista[i] == 0                                    # la primera vez que lo ganas
+        est = 3 if m[1] <= r["tres"] else 2 if m[1] <= r["dos"] else 1
+        lista[i] = max(lista[i], est)
+        lineas = [(estrellas_texto(est), ORO)]
+        if r["num"] == len(cap["partidos"]):                     # la final del capítulo
+            lineas.append((f"¡Habéis ganado la {cap['trofeo']}!", ORO))
+            if sigue and nuevo:
+                lineas.append((f"Nuevo capítulo: {HISTORIA[r['cap'] + 1]['nombre']}", TEXTO_SUAVE))
+        if not sigue:
+            lineas.append(("¡Has completado la historia! Ahora reta a tus amigos en partida rápida.", TEXTO_SUAVE))
+        return lineas
+
+    def fin_historia(self, ganador, m):
+        r = RETOS[self.nreto]
         gano = ganador == 0
         sigue = self.nreto + 1 < len(RETOS)
-        if gano:
-            nuevo = lista[self.nreto] == 0                       # la primera vez que lo ganas
-            est = 3 if m[1] <= r["tres"] else 2 if m[1] <= r["dos"] else 1
-            lista[self.nreto] = max(lista[self.nreto], est)
-            self.fin_titulo = "¡Victoria!"
-            self.fin_lineas.append((estrellas_texto(est), ORO))
-            if r["num"] == len(cap["partidos"]):                 # la final del capítulo
-                self.fin_lineas.append((f"¡Habéis ganado la {cap['trofeo']}!", ORO))
-                if sigue and nuevo:
-                    self.fin_lineas.append((f"Nuevo capítulo: {HISTORIA[r['cap'] + 1]['nombre']}", TEXTO_SUAVE))
-            if not sigue:
-                self.fin_lineas.append(("¡Has completado la historia! Ahora reta a tus amigos en partida rápida.",
-                                        TEXTO_SUAVE))
-        else:
-            self.fin_titulo = "¡Empate!" if ganador is None else "Derrota"
-            self.fin_lineas.append(("No pasa nada: inténtalo otra vez.", TEXTO_SUAVE))
+        self.fin_titulo = titulo_historia(ganador)
+        self.fin_lineas += self.apuntar_historia(self.nreto, ganador, m)
         self.fin_ops = []
         if gano and sigue:
             self.fin_ops.append(("Siguiente", lambda: self.empezar_episodio(self.nreto + 1)))
