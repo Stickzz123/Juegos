@@ -9,12 +9,12 @@ Tu progreso se guarda en  partidas/NOMBRE.json  (al acabar un nivel y al cerrar 
 
 CONTROLES (jugador 1)                    (jugador 2, mismo teclado)
   W A S D  moverse                        flechas  moverse
-  Espacio  saltar (mantén en el aire para PLANEAR)      /  saltar
+  Espacio  saltar (púlsalo otra vez en el aire y mantenlo para PLANEAR)      /  saltar
   O  puñetazo (mantén y suelta = puñetazo cargado)      .  puñetazo
   Mayús  correr (tras un rato, ¡carrera a tope!)        ,  correr
   El puñetazo va hacia donde apuntas: A/D = a un lado (también hacia atrás), W = hacia arriba,
   S = barrido a ras de suelo (en el aire, golpe en picado).
-  Corriendo + O = ATAQUE EN CARRERA (sales disparado y rompes lo duro)
+  Corriendo + O (en el suelo) = VUELTA: giras golpeando a los dos lados y rompes lo duro
   S corriendo = deslizarse; en el aire = golpe en picado.   Salto contra una pared = salto de pared.
   P = Murfy (la mosca amiga: pendiente de hacer).   Esc = pausa.
   Las teclas se pueden cambiar en "Controles" (menú del título).
@@ -48,10 +48,11 @@ CORRER = 5.5
 CORRER_TOPE = 7.0            # tras correr un rato seguido, carrera a tope
 RACHA_TOPE = 50              # pasos corriendo para llegar al tope
 LANCE_V = 8.6                # velocidad del ataque en carrera
-DUR_GOLPE = {1: 12, 2: 20, 3: 17, 4: 14, 5: 14}          # 1 normal, 2 cargado, 3 en carrera, 4 hacia arriba, 5 barrido
-CD_GOLPE = {1: 14, 2: 26, 3: 24, 4: 18, 5: 18}
+DUR_GOLPE = {1: 12, 2: 20, 3: 24, 4: 14, 5: 14}          # 1 normal, 2 cargado, 3 vuelta (corriendo), 4 hacia arriba, 5 barrido
+CD_GOLPE = {1: 14, 2: 26, 3: 32, 4: 18, 5: 18}
 ALC_GOLPE = {1: 44, 2: 150, 3: 74}
-ACEL_SUELO = 0.55
+ACEL_SUELO = 0.6
+ACEL_FRENO = 1.1             # al cambiar de sentido en el suelo frena más rápido
 ACEL_AIRE = 0.38
 SALTO = 11.8
 PLANEO_V = 1.5               # velocidad máxima de caída planeando
@@ -746,6 +747,7 @@ class Jugador:
         self.desliz = 0
         self.golpe = self.golpe_tipo = self.cd = 0
         self.racha = 0                  # pasos seguidos corriendo
+        self.heli = False               # ¿ha vuelto a pulsar salto en el aire? (solo así se planea)
         self.lance = 0                  # pasos que le quedan al ataque en carrera
         self.golpeados = set()
         self.carga = 0
@@ -768,6 +770,8 @@ class Jugador:
         """Zona del puñetazo (solo mientras golpea)."""
         if self.golpe <= 0:
             return None
+        if self.golpe_tipo == 3:                                   # vuelta: a los dos lados
+            return (self.x - 54, self.y + 2, self.w + 108, self.h - 6)
         if self.golpe_tipo == 4:                                   # hacia arriba
             return (self.x - 8, self.y - 42, self.w + 16, 48)
         if self.golpe_tipo == 5:                                   # barrido a ras de suelo
@@ -1139,8 +1143,8 @@ class Mundo:
         if self.auto and self.fin_t == 0:
             eje = 1
         correr = "correr" in ent
-        j.coyote = 6 if j.suelo else max(0, j.coyote - 1)
-        j.buf = 7 if "salto" in nuevo else max(0, j.buf - 1)
+        j.coyote = 7 if j.suelo else max(0, j.coyote - 1)
+        j.buf = 8 if "salto" in nuevo else max(0, j.buf - 1)
 
         # deslizamiento
         if j.desliz > 0:
@@ -1167,19 +1171,21 @@ class Mundo:
             self.efecto("polvo", j.x + j.w / 2 - j.dir * 8, j.y + j.h - 2, -j.dir * 1.5, -0.2, 14, "#f4ecd4", 5)
         if j.planeo:
             vmax *= 1.12
-        if j.lance > 0:                                  # ataque en carrera: sale disparado hacia delante
+        if j.lance > 0:                                  # vuelta: sigue avanzando un poco y va frenando
             j.lance -= 1
-            j.vx = j.dir * LANCE_V * (1.0 if j.lance > 4 else 0.7)
-            if not j.suelo and j.vy > 1.0:
-                j.vy = 1.0
-            if self.t % 3 == 0:
-                self.efecto("polvo", j.x + j.w / 2 - j.dir * 10, j.y + 22, -j.dir * 2.0, 0.0, 12, "#ffffff", 5)
+            j.vx = j.dir * max(2.4, CORRER * (0.35 + 0.65 * j.lance / DUR_GOLPE[3]))
+            if self.t % 4 == 0:
+                self.efecto("polvo", j.x + j.w / 2 - j.dir * 8, j.y + j.h - 3, -j.dir * 1.2, -0.2, 12, "#ffffff", 5)
             if j.lance == 0:
-                j.vx = j.dir * CORRER
+                j.vx = j.dir * ANDAR
         elif j.desliz == 0:
             if eje != 0:
                 j.dir = eje
                 acel = ACEL_SUELO if j.suelo else ACEL_AIRE
+                if j.suelo and j.vx * eje < -1.0:             # girar en seco: derrape corto
+                    acel = ACEL_FRENO
+                    if self.t % 3 == 0:
+                        self.efecto("polvo", j.x + j.w / 2, j.y + j.h - 2, -eje * 1.0, -0.3, 12, "#e8dcc0", 4)
                 if j.bloqueo > 0:
                     acel *= 0.2
                 objetivo = eje * vmax
@@ -1210,6 +1216,10 @@ class Mundo:
             j.buf = 0
             j.resorte = False
             self.efecto_chispas(j.x + (j.w if j.pared > 0 else 0), j.y + 14, "#ffffff", 5)
+        if "salto" in nuevo and not j.suelo and j.buf > 0 and j.pared == 0:
+            j.heli = True                               # nueva pulsación en el aire: ya puede planear
+        if "salto" not in ent or j.suelo or j.pic:
+            j.heli = False
         if "salto" not in ent and j.vy < -4.2 and not j.resorte:
             j.vy = -4.2                         # soltar el salto = salto más corto
         # golpe en picado
@@ -1220,21 +1230,24 @@ class Mundo:
         j.planeo = False
         if j.pic:
             j.vy = 14.0
-        elif not j.suelo and j.vy > 0 and "salto" in ent and j.pared == 0 and j.bloqueo == 0:
+        elif not j.suelo and j.vy > 0 and j.heli and "salto" in ent and j.pared == 0 and j.bloqueo == 0:
             j.planeo = True
             tope = PLANEO_V
             j.vy = max(tope, j.vy - 1.2) if j.vy > tope else min(tope, j.vy + GRAV * 0.3)
         else:
-            j.vy = min(CAIDA_MAX, j.vy + GRAV)
+            g = GRAV * (0.62 if abs(j.vy) < 1.3 and "salto" in ent else 1.0)   # un instante flotando arriba
+            j.vy = min(CAIDA_MAX, j.vy + g)
             if j.pared != 0 and j.vy > PARED_V:
                 j.vy = PARED_V
         # puñetazo (pulsar) y puñetazo cargado (mantener y soltar)
-        if "ataque" in nuevo and j.cd == 0 and not j.pic and correr and eje == j.dir and abs(j.vx) >= 4.2 \
-                and j.desliz == 0 and j.lance == 0:
-            self.golpear(j, 3)                           # ataque en carrera
-            j.lance = DUR_GOLPE[3] - 2
+        if "ataque" in nuevo and j.cd == 0 and not j.pic and correr and j.suelo and abs(j.vx) >= 4.2 \
+                and j.desliz == 0 and j.lance == 0 and "arriba" not in ent and "abajo" not in ent:
+            self.golpear(j, 3)                           # vuelta (solo en el suelo)
+            j.lance = DUR_GOLPE[3]
             j.carga = 0
             self.temblor = max(self.temblor, 3)
+            for k in (-1, 1):
+                self.efecto("polvo", j.x + j.w / 2, j.y + j.h - 2, k * 2.2, -0.3, 16, "#ffffff", 6)
         elif "ataque" in nuevo and j.cd == 0 and not j.pic and "arriba" in ent:
             self.golpear(j, 4)                           # hacia arriba
             j.carga = 0
@@ -1864,11 +1877,14 @@ def pose(j, t, forzar=None, quien=""):
     if est == "golpe" and j is not None and j.golpe_tipo == 5:
         d.update(lean=-0.55, bob=-4.0, brazo=(-1.3, -0.7), pies=[(12.0, 0.8), (-6.0, 0.5)])
     if est == "golpe" and j is not None and j.golpe_tipo == 3:
-        d.update(lean=0.55, bob=-1.0, pies=[(9.0, 0.5), (-9.0, 3.0)], brazo=(-1.2, 1.57))
+        prog = (DUR_GOLPE[3] - j.golpe) / float(DUR_GOLPE[3])
+        cs = math.cos(prog * 6.2832 * 2.0)                  # gira de lado, como una peonza, con los brazos abiertos
+        cs = 0.62 + 0.38 * abs(cs)                           # el cuerpo se afina al girar, pero los brazos siguen abiertos
+        d.update(lean=0.0, sx=cs, bob=1.5, pies=[(2.0, 1.0), (-2.0, 1.0)], brazo=(1.57, -1.57), largo=17)
     if est == "corre" and j is not None and j.racha >= RACHA_TOPE:
         d.update(lean=0.36, bob=d["bob"] + 0.5)
     if est == "golpe":
-        if j is not None and j.golpe > 0 and j.golpe_tipo in (4, 5):
+        if j is not None and j.golpe > 0 and j.golpe_tipo in (3, 4, 5):
             pass
         elif j is not None and j.golpe > 0:
             zona = j.rect_golpe()
@@ -1914,7 +1930,8 @@ def anclas(po):
     hom = (hip[0] + sl * 7.5, hip[1] + cl * 7.5)
     cue = (hip[0] + sl * 9.5, hip[1] + cl * 9.5)
     cab = (hip[0] + sl * 15.5, hip[1] + cl * 15.5)
-    manos = [(hom[0] + math.sin(b) * 10, hom[1] - math.cos(b) * 10) for b in po["brazo"]]
+    largo = po.get("largo", 10)
+    manos = [(hom[0] + math.sin(b) * largo, hom[1] - math.cos(b) * largo) for b in po["brazo"]]
     if po["puno"]:
         manos[0] = (hom[0] + po["puno"][0], hom[1] - 0.5)
     return hip, hom, cue, cab, po["pies"], manos
