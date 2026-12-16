@@ -8,12 +8,16 @@ Se abre con:   python3 salman.py --usuario NOMBRE
 Tu progreso se guarda en  partidas/NOMBRE.json  (al acabar un nivel y al cerrar la ventana).
 
 CONTROLES (jugador 1)                    (jugador 2, mismo teclado)
-  ← →  moverse                            A D  moverse
-  ↑ / Z / Espacio  saltar (mantén en el aire para PLANEAR)      W  saltar
-  X  puñetazo (mantén y suelta = puñetazo cargado)              F  puñetazo
-  C  correr                                                      G  correr
-  ↓  en el suelo corriendo = deslizarse; en el aire = golpe en picado   S
-  Salto contra una pared = salto de pared.   Esc = pausa.
+  W A S D  moverse                        flechas  moverse
+  Espacio  saltar (mantén en el aire para PLANEAR)      /  saltar
+  O  puñetazo (mantén y suelta = puñetazo cargado)      .  puñetazo
+  Mayús  correr (tras un rato, ¡carrera a tope!)        ,  correr
+  El puñetazo va hacia donde apuntas: A/D = a un lado (también hacia atrás), W = hacia arriba,
+  S = barrido a ras de suelo (en el aire, golpe en picado).
+  Corriendo + O = ATAQUE EN CARRERA (sales disparado y rompes lo duro)
+  S corriendo = deslizarse; en el aire = golpe en picado.   Salto contra una pared = salto de pared.
+  P = Murfy (la mosca amiga: pendiente de hacer).   Esc = pausa.
+  Las teclas se pueden cambiar en "Controles" (menú del título).
 
 PREPARADO PARA JUGAR ONLINE (1 persona más):
   Toda la lógica está en la clase Mundo y es determinista: Mundo.paso(entradas) solo necesita
@@ -41,6 +45,12 @@ GRAV = 0.58
 CAIDA_MAX = 13.0
 ANDAR = 3.3
 CORRER = 5.5
+CORRER_TOPE = 7.0            # tras correr un rato seguido, carrera a tope
+RACHA_TOPE = 50              # pasos corriendo para llegar al tope
+LANCE_V = 8.6                # velocidad del ataque en carrera
+DUR_GOLPE = {1: 12, 2: 20, 3: 17, 4: 14, 5: 14}          # 1 normal, 2 cargado, 3 en carrera, 4 hacia arriba, 5 barrido
+CD_GOLPE = {1: 14, 2: 26, 3: 24, 4: 18, 5: 18}
+ALC_GOLPE = {1: 44, 2: 150, 3: 74}
 ACEL_SUELO = 0.55
 ACEL_AIRE = 0.38
 SALTO = 11.8
@@ -48,11 +58,14 @@ PLANEO_V = 1.5               # velocidad máxima de caída planeando
 PARED_V = 2.2                # caída deslizándose por una pared
 RESORTE_V = 17.0
 
-ACCIONES = ("izq", "der", "salto", "abajo", "ataque", "correr")
-TECLAS_J1 = {"izq": ("left",), "der": ("right",), "salto": ("up", "z", "space"), "abajo": ("down",),
-             "ataque": ("x",), "correr": ("c", "shift_l", "shift_r")}
-TECLAS_J2 = {"izq": ("a",), "der": ("d",), "salto": ("w",), "abajo": ("s",),
-             "ataque": ("f",), "correr": ("g",)}
+ACCIONES = ("izq", "der", "arriba", "abajo", "salto", "ataque", "correr", "murfy")
+# Jugador 1: WASD moverse y apuntar, Espacio saltar, O pegar, Mayús correr, P = Murfy (aún por hacer)
+# Todo se puede cambiar en el menú "Controles" (se guarda en la partida).
+TECLAS_J1 = {"izq": ("a",), "der": ("d",), "arriba": ("w",), "abajo": ("s",), "salto": ("space",),
+             "ataque": ("o",), "correr": ("shift_l", "shift_r"), "murfy": ("p",)}
+# Jugador 2: flechas, "/" saltar, "." pegar, "," correr
+TECLAS_J2 = {"izq": ("left",), "der": ("right",), "arriba": ("up",), "abajo": ("down",), "salto": ("slash",),
+             "ataque": ("period",), "correr": ("comma",), "murfy": ()}
 
 FUENTE = "DejaVu Sans"
 NEGRO, BLANCO = "#14121f", "#ffffff"
@@ -82,17 +95,17 @@ CAPITULOS = [
          lejos="#bfe6c9", medio="#8fcb9e", cerca="#5f9f6a", brillo="#fff3b0",
          niveles=["Claro del Alba", "Sendero de Hojas", "Cascada Escondida"], semillas=[101, 202, 303],
          jefe="Roble Gruñón", ritmo="Ritmo del Arroyo", bpm=120),
-    dict(id="desierto", nombre="Desierto de Óleo", pide=6,
+    dict(id="desierto", nombre="Desierto de Óleo", pide=15,
          cielo=("#f5bf86", "#fff0c9"), suelo="#c4803a", suelo2="#a2652c", tapa="#e8b95a", tapa2="#f6dc8a",
          lejos="#f4c39a", medio="#e4a06c", cerca="#cf8750", brillo="#fff7d6",
          niveles=["Dunas Doradas", "Oasis Dibujado", "Ruinas de Arena"], semillas=[404, 505, 606],
          jefe="Escarabajo Dorado", ritmo="Samba de las Dunas", bpm=132),
-    dict(id="cumbres", nombre="Cumbres de Tinta", pide=14,
+    dict(id="cumbres", nombre="Cumbres de Tinta", pide=36,
          cielo=("#98b4e6", "#eaf2ff"), suelo="#5b6b8f", suelo2="#46547a", tapa="#e4f0ff", tapa2="#ffffff",
          lejos="#c8d7f4", medio="#a3b8e0", cerca="#7f97c9", brillo="#ffffff",
          niveles=["Ventisca Suave", "Puente de Hielo", "Pico del Trueno"], semillas=[707, 808, 909],
          jefe="Yeti Nubarrón", ritmo="Vals de la Nieve", bpm=144),
-    dict(id="taller", nombre="Taller del Pincel", pide=24,
+    dict(id="taller", nombre="Taller del Pincel", pide=60,
          cielo=("#3a2a66", "#c86cb8"), suelo="#3a2c58", suelo2="#2a1f45", tapa="#ff7eb6", tapa2="#ffc4de",
          lejos="#5d4192", medio="#7a58b2", cerca="#9a74cf", brillo="#ffe9a8",
          niveles=["Galería de Colores", "Almacén de Lienzos", "Torre de Pinceles"], semillas=[111, 222, 333],
@@ -101,6 +114,10 @@ CAPITULOS = [
 
 # dentro de un capítulo hay 5 cuadros: 0,1,2 = niveles, 3 = jefe, 4 = ritmo
 CUADROS_POR_CAP = 5
+GOTITAS_NIVEL = 10           # por nivel: 8 normales + el Rey (8) y la Reina (9)
+GOTITAS_CAP = 3 * GOTITAS_NIVEL + 3      # tres niveles + las 3 del jefe
+SOLIDOS = "#xX"              # bloques que no se atraviesan (x se rompe, X pide puñetazo cargado o picado)
+PISABLES = "#=xX"            # sobre lo que se puede andar
 
 
 def id_cuadro(cap_i, k):
@@ -112,7 +129,10 @@ def id_cuadro(cap_i, k):
 # Cada trozo mide 16 columnas.  Las últimas 3 filas son el suelo; la fila de encima es "la fila
 # por la que se anda".  Los trozos se pegan por abajo, así que pueden tener cualquier altura.
 #   #  bloque     =  plataforma (se atraviesa desde abajo)     ^  pinchos      o  luz
-#   G  jaula con una Gotita     e  bicho que anda     f  bicho volador     b  resorte
+#   G  jaula con una Gotita   g  Gotita libre   K  jaula del Rey   Q  jaula de la Reina
+#   x  bloque que se rompe   X  bloque duro   b  trampolín   B  trampolín grande
+#   e  bicho que anda   f  volador   h  erizo (solo se le vence a puñetazos)   j  saltarín
+#   t  torreta   z  sierra que va y viene   Z  sierra que sube y baja
 #   C  punto de control         P  inicio             F  final
 def _suelo(*huecos):
     f = ["#"] * ANCHO_TROZO
@@ -157,17 +177,27 @@ TROZOS = {
     "plat_enemigos": _tr(2, ["", "      ooooo", "", "    e    e", "  ===========", "  o  o  o"]),
     "pozo_jaula": _tr(1, ["", "", "             G", "            ===", "", "", "       ====", "        o", "", "  ===", "   o"]),
     "islas_jaula": _tr(2, ["", "        G", "       ====", "", "    ==    ==", ""], [(2, 12)]),
+    # --- trozos con cosas que romper, trampolines y enemigos nuevos
+    "muro_roto": _tr(1, ["        x", "        x", "        x", "        x", "        x", "  ooo   x   ooo"]),
+    "muro_duro": _tr(2, ["        X", "        X", "        X", "        X", "        X", "  ooo   X   ooo"]),
+    "trampolin": _tr(1, ["", "      ooooo", "     =======", "", "", "", "   B"]),
+    "erizos": _tr(1, ["", "", "    ooo  ooo", "", "   h      h"]),
+    "saltarines": _tr(2, ["", "", "   ooo  ooo", "", "  j       j"]),
+    "torretas": _tr(2, ["", "", "      ooo", "", "         t"]),
+    "sierra": _tr(2, ["", "", "    ooo   ooo", "", "      z"]),
+    "sierras_vert": _tr(3, ["", "", "  ooo  ooo", "     Z", "        e  z"]),
+    "pozo_secreto": _tr(0, ["", "", "    ooo  ooo", "", ""]),
     "puente_voladores": _tr(3, ["", "", "    f      f", "  ooo  ooo  ooo", "", ""], [(3, 3), (9, 3)]),
 }
 TROZOS_JAULA = ["plat_g", "resorte", "torre", "pozo_jaula", "islas_jaula"]
 # cada capítulo repite más unos trozos para que se note su estilo
 TEMAS = {
-    "bosque": ["colina", "escalera", "enemigo", "pareja"],
-    "desierto": ["pinchos", "foso", "tunel", "fosos_rapidos"],
-    "cumbres": ["islas", "escalera", "pilares", "foso_ancho"],
-    "taller": ["voladores", "plat_enemigos", "tropa", "puente_voladores"],
+    "bosque": ["colina", "escalera", "pareja", "erizos", "trampolin", "saltarines"],
+    "desierto": ["pinchos", "tunel", "fosos_rapidos", "sierra", "muro_roto", "erizos"],
+    "cumbres": ["islas", "escalera", "pilares", "torretas", "muro_duro", "trampolin"],
+    "taller": ["voladores", "plat_enemigos", "tropa", "sierra", "torretas", "saltarines", "muro_duro"],
 }
-TROZOS_ESPECIALES = {"inicio", "fin", "control"} | set(TROZOS_JAULA)
+TROZOS_ESPECIALES = {"inicio", "fin", "control", "pozo_secreto"} | set(TROZOS_JAULA)
 TROZOS_RITMO = ["llano", "enemigo", "foso", "colina", "muro", "fila_enemigos", "pinchos",
                 "fosos_rapidos", "voladores", "pilares", "islas"]
 
@@ -215,7 +245,7 @@ def nivel_nuevo():
 
 
 def datos_nuevos():
-    return {"version": 1, "personaje": "salman", "personaje2": "pimienta", "niveles": {}}
+    return {"version": 1, "personaje": "salman", "personaje2": "pimienta", "niveles": {}, "teclas": {"j1": {}, "j2": {}}}
 
 
 def todos_los_ids():
@@ -227,6 +257,13 @@ def limpiar_datos(leido):
     datos = datos_nuevos()
     if not isinstance(leido, dict):
         return datos
+    tec = leido.get("teclas")
+    if isinstance(tec, dict):
+        for q in ("j1", "j2"):
+            e = tec.get(q)
+            if isinstance(e, dict):
+                datos["teclas"][q] = {a: k for a, k in e.items()
+                                      if a in ACCIONES and isinstance(k, str) and 0 < len(k) <= 20}
     for clave in ("personaje", "personaje2"):
         if leido.get(clave) in PERSONAJE_IDS:
             datos[clave] = leido[clave]
@@ -241,9 +278,29 @@ def limpiar_datos(leido):
         d["muertes"] = entero(e.get("muertes")) or 0
         d["mejor"] = entero(e.get("mejor"), 1)
         if isinstance(e.get("gotitas"), list):
-            d["gotitas"] = sorted({g for g in e["gotitas"] if type(g) is int and 0 <= g < 3})
+            d["gotitas"] = sorted({g for g in e["gotitas"] if type(g) is int and 0 <= g < GOTITAS_NIVEL})
         datos["niveles"][nid] = d
     return datos
+
+
+def mapa_teclas(datos, q):
+    """Teclas de cada acción del jugador q (0 o 1): las de fábrica, cambiadas por las que eligió."""
+    mapa = dict(TECLAS_J1 if q == 0 else TECLAS_J2)
+    for accion, tecla in datos["teclas"]["j%d" % (q + 1)].items():
+        mapa[accion] = (tecla,)
+    return mapa
+
+
+NOMBRES_ACCION = {"izq": "Izquierda", "der": "Derecha", "arriba": "Arriba / apuntar", "abajo": "Abajo / agacharse",
+                  "salto": "Saltar", "ataque": "Puñetazo", "correr": "Correr", "murfy": "Murfy (aún no hace nada)"}
+NOMBRES_TECLA = {"space": "Espacio", "shift_l": "Mayús izq.", "shift_r": "Mayús der.", "left": "←", "right": "→",
+                 "up": "↑", "down": "↓", "slash": "/", "period": ".", "comma": ",", "return": "Enter",
+                 "control_l": "Ctrl izq.", "control_r": "Ctrl der.", "alt_l": "Alt izq.", "alt_r": "Alt der.",
+                 "tab": "Tab", "backspace": "Retroceso"}
+
+
+def nombre_tecla(k):
+    return NOMBRES_TECLA.get(k, k.upper() if len(k) == 1 else k)
 
 
 def leer_json(ruta):
@@ -293,7 +350,9 @@ def cap_abierto(datos, i):
         return True
     if not datos_de(datos, id_cuadro(i - 1, 4))["hecho"]:
         return False
-    return total_gotitas(datos) >= CAPITULOS[i]["pide"]
+    # si ya habías jugado aquí con las reglas antiguas, no se vuelve a cerrar
+    ya_jugado = any(datos_de(datos, id_cuadro(i, k))["hecho"] for k in range(CUADROS_POR_CAP))
+    return ya_jugado or total_gotitas(datos) >= CAPITULOS[i]["pide"]
 
 
 def cuadro_abierto(datos, cap_i, k):
@@ -336,29 +395,43 @@ def tiempo_texto(pasos):
 
 # ============================================================== NIVELES (mapas)
 class Nivel:
-    """Un mapa: baldosas fijas (# = ^) y listas de cosas que se colocan al empezar."""
+    """Un mapa: baldosas fijas (# = ^ x X) y listas de cosas que se colocan al empezar."""
+
+    TAM_ENEMIGO = {"e": (26, 26), "f": (26, 22), "h": (30, 24), "j": (26, 26), "t": (28, 28), "z": (30, 30),
+                   "Z": (30, 30)}
+    DESV_ENEMIGO = {"e": 6, "f": 5, "h": 8, "j": 6, "t": 4, "z": 1, "Z": 1}
 
     def __init__(self, filas):
         self.filas = filas
         self.h, self.w = len(filas), len(filas[0])
         self.celdas = []
-        self.luces, self.jaulas, self.enemigos = [], [], []
+        self.luces, self.jaulas, self.enemigos, self.libres = [], [], [], []
         self.resortes, self.controles = [], []
         self.inicio, self.fin = (2 * T, 12 * T), None
+        self.ruta = []                      # ayuda para los bots de prueba
+        sig = 0                             # número de la siguiente Gotita normal
         for r, fila in enumerate(filas):
             nueva = []
             for c, ch in enumerate(fila):
-                nueva.append(ch if ch in "#=^" else " ")
+                nueva.append(ch if ch in "#=^xX" else " ")
                 if ch == "o":
                     self.luces.append((c * T + 16, r * T + 16))
                 elif ch == "G":
-                    self.jaulas.append((c * T + 2, r * T + 2))
-                elif ch == "e":
-                    self.enemigos.append(("e", c * T + 3, r * T + 6))
-                elif ch == "f":
-                    self.enemigos.append(("f", c * T + 3, r * T + 5))
+                    self.jaulas.append((c * T + 2, r * T + 2, min(sig, 7), "G"))
+                    sig += 1
+                elif ch == "g":
+                    self.libres.append((c * T + 16, r * T + 16, min(sig, 7)))
+                    sig += 1
+                elif ch == "K":
+                    self.jaulas.append((c * T + 2, r * T + 2, 8, "K"))
+                elif ch == "Q":
+                    self.jaulas.append((c * T + 2, r * T + 2, 9, "Q"))
+                elif ch in self.TAM_ENEMIGO:
+                    self.enemigos.append((ch, c * T + 3, r * T + self.DESV_ENEMIGO[ch]))
                 elif ch == "b":
-                    self.resortes.append((c, r))
+                    self.resortes.append((c, r, RESORTE_V))
+                elif ch == "B":
+                    self.resortes.append((c, r, RESORTE_V * 1.4))
                 elif ch == "C":
                     self.controles.append((c * T, r * T))
                 elif ch == "P":
@@ -396,12 +469,12 @@ class Nivel:
         return self._runs
 
 
-def componer(trozos):
+def componer(trozos, filas_tot=FILAS):
     """Pega trozos (listas de filas) uno detrás de otro, alineados por abajo."""
-    filas = [""] * FILAS
+    filas = [""] * filas_tot
     for tz in trozos:
-        relleno = FILAS - len(tz)
-        for r in range(FILAS):
+        relleno = filas_tot - len(tz)
+        for r in range(filas_tot):
             filas[r] += " " * ANCHO_TROZO if r < relleno else tz[r - relleno]
     return filas
 
@@ -411,28 +484,138 @@ def elegir(rng, nombres, evitar):
     return rng.choice(opciones)
 
 
-def nivel_normal(cap_i, k):
-    """Un nivel hecho con trozos; la semilla fija hace que sea siempre el mismo.
-    Empieza fácil y va subiendo la dificultad; cada capítulo repite sus trozos de siempre."""
-    rng = random.Random(CAPITULOS[cap_i]["semillas"][k])
+# ---- niveles con varios pisos: se baja por pozos, se sube por chimeneas y hay salas secretas
+PISO_H = 14                  # filas de un piso: 11 de aire y 3 de suelo
+ROCA = 4                     # filas de roca maciza entre un piso y el siguiente
+SALA = (0, 4)                # columnas (del trozo final) de la sala secreta junto al pozo
+POZO = (6, 11)               # columnas del pozo o chimenea dentro del último trozo
+
+
+def _poner(g, r, c, ch):
+    if 0 <= r < len(g) and 0 <= c < len(g[0]):
+        g[r][c] = ch
+
+
+def _variar_enemigos(rng, filas, dif):
+    """Cambia algunos bichos normales por erizos y saltarines según la dificultad."""
+    opciones = ["e", "e", "h"] if dif == 1 else (["e", "h", "j"] if dif >= 2 else ["e"])
+    return ["".join(rng.choice(opciones) if ch == "e" else ch for ch in f) for f in filas]
+
+
+def _fosos_con_pinchos(filas):
+    """Los fosos tienen dos filas de profundidad y pinchos en el fondo (se sale saltando)."""
+    f = [list(x) for x in filas]
+    for c in range(len(f[0])):
+        if f[11][c] == " " and f[12][c] == " " and f[13][c] == " ":
+            f[13][c] = "#"
+            f[12][c] = "^"
+    return ["".join(x) for x in f]
+
+
+def nivel_aventura(cap_i, k):
+    """Un nivel de tres pisos. Cada piso se recorre en un sentido y se pasa al siguiente por un pozo
+    (bajando) o una chimenea con repisas (subiendo). Tiene 8 Gotitas normales, el Rey y la Reina
+    escondidos en salas secretas (una tras un bloque que se rompe a puñetazos, otra bajo el suelo)."""
+    rng = random.Random(CAPITULOS[cap_i]["semillas"][k] + 4242)
     dif = min(4, cap_i + k)
-    cuerpo = 8 + dif
-    jaulas_en = {cuerpo // 4, cuerpo // 2, (3 * cuerpo) // 4}
-    controles_en = {cuerpo // 2 + 1} | ({cuerpo // 4 + 1} if dif >= 2 else set())
+    sube = (cap_i + k) % 2 == 1
+    npisos, ntr = 3, 7 + dif // 3
+    W = ANCHO_TROZO * ntr
+    alto = 3 + npisos * PISO_H + (npisos - 1) * ROCA + 2
+    g = [["#"] * W for _ in range(alto)]
+    y0 = lambda p: 3 + p * (PISO_H + ROCA)
+    orden = [2, 1, 0] if sube else [0, 1, 2]
     tema = TEMAS[CAPITULOS[cap_i]["id"]]
-    secuencia, ultimo = ["inicio"], None
-    for i in range(cuerpo):
-        limite = min(dif, round(dif * (i + 1) / cuerpo))
-        comunes = [n for n, (d, _) in TROZOS.items() if d <= limite and n not in TROZOS_ESPECIALES]
-        comunes += [n for n in tema if TROZOS[n][0] <= limite] * 2
-        de_jaula = [n for n in TROZOS_JAULA if TROZOS[n][0] <= max(limite, 1)]
-        n = elegir(rng, de_jaula if i in jaulas_en else comunes, ultimo)
-        secuencia.append(n)
-        ultimo = n
-        if i in controles_en:
-            secuencia.append("control")
-    secuencia.append("fin")
-    return Nivel(componer([TROZOS[n][1] for n in secuencia]))
+    jaulas_por_piso = [2, 2, 1]
+    ax = lambda esp, l: W - 1 - l if esp else l
+    pozo_sec = None
+    for o, p in enumerate(orden):
+        esp = o % 2 == 1
+        medios = ntr - 2
+        nombres = ["inicio" if o == 0 else "llano"] + [None] * medios + ["fin" if o == npisos - 1 else "llano"]
+        libres = list(range(1, ntr - 1))
+        rng.shuffle(libres)
+        for i in libres[:jaulas_por_piso[o]]:
+            nombres[i] = "jaula"
+        resto = [i for i in libres[jaulas_por_piso[o]:]]
+        if o == 1:
+            pozo_sec = resto.pop(0)
+            nombres[pozo_sec] = "pozo_secreto"
+        nombres[resto.pop(0)] = "control"
+        ultimo = None
+        for i in range(1, ntr - 1):
+            prog = (o * ntr + i) / (npisos * ntr)
+            limite = min(dif, round(dif * prog * 1.15))
+            if nombres[i] == "jaula":
+                cand = [n for n in TROZOS_JAULA if TROZOS[n][0] <= max(limite, 1)]
+                nombres[i] = elegir(rng, cand, ultimo)
+            elif nombres[i] is None:
+                comunes = [n for n, (d, _) in TROZOS.items() if d <= limite and n not in TROZOS_ESPECIALES]
+                comunes += [n for n in tema if TROZOS[n][0] <= limite] * 2
+                nombres[i] = elegir(rng, comunes, ultimo)
+            ultimo = nombres[i]
+        filas = componer([_variar_enemigos(rng, TROZOS[n][1], dif) for n in nombres], PISO_H)
+        filas = _fosos_con_pinchos(filas)
+        if esp:
+            filas = [f[::-1] for f in filas]
+        for r in range(PISO_H):
+            for c in range(W):
+                g[y0(p) + r][c] = filas[r][c]
+    ruta = dict(orden=orden, W=W, y0=[y0(p) for p in range(npisos)], trans=[], sala=None)
+    # ---- pasos de un piso a otro
+    for o in range(npisos - 1):
+        p, p2 = orden[o], orden[o + 1]
+        esp = o % 2 == 1
+        yu = y0(min(p, p2))
+        col = lambda l: ax(esp, (ntr - 1) * ANCHO_TROZO + l)
+        pozo = [col(l) for l in range(POZO[0], POZO[1] + 1)]
+        for r in range(yu + 11, yu + 18):
+            for c in pozo:
+                g[r][c] = " "
+        repisas = []
+        if p2 < p:                                           # sube: chimenea con repisas cada 3 filas
+            for kk in range(1, 6):
+                lado = (9, 11) if kk in (1, 3) else (6, 8)
+                fila = yu + 29 - 3 * kk
+                for l in range(lado[0], lado[1] + 1):
+                    g[fila][col(l)] = "="
+                repisas.append((fila, min(col(lado[0]), col(lado[1])), max(col(lado[0]), col(lado[1]))))
+        else:                                                # baja: una repisa pegada a la sala secreta
+            for l in range(6, 9):
+                g[yu + 17][col(l)] = "="
+        for r in range(yu + 13, yu + 17):                    # sala secreta (bajo el suelo, junto al pozo)
+            for l in range(SALA[0], SALA[1] + 1):
+                g[r][col(l)] = " "
+        for r in (yu + 15, yu + 16):
+            g[r][col(5)] = "x"
+        _poner(g, yu + 16, col(2), "K" if o == 0 else "g")
+        for l in (1, 3, 4):
+            _poner(g, yu + 15, col(l), "o")
+        _poner(g, yu + 13, col(9), "g")                      # una Gotita flotando en el pozo
+        ruta["trans"].append(dict(tipo="c" if p2 < p else "d", cols=(min(pozo), max(pozo)), yu=yu,
+                                  repisas=repisas, esp=esp))
+    # ---- sala secreta bajo el suelo del piso del medio (se entra rompiendo el suelo con un golpe en picado)
+    esp, p = True, orden[1]
+    y = y0(p)
+    col = lambda l: ax(esp, pozo_sec * ANCHO_TROZO + l)
+    for r in range(y + 12, y + 16):
+        for l in range(3, 13):
+            g[r][col(l)] = " "
+    for l in (7, 8):
+        g[y + 11][col(l)] = "x"
+    for l in range(6, 10):
+        g[y + 14][col(l)] = "="
+    g[y + 15][col(11)] = "Q"
+    for l in (4, 5):
+        g[y + 15][col(l)] = "o"
+    ruta["sala"] = dict(cols=(min(col(7), col(8)), max(col(7), col(8))), y=y)
+    filas = ["".join(f) for f in g]
+    # Cuento las cosas importantes: 8 Gotitas normales, el Rey y la Reina
+    todo = "".join(filas)
+    assert todo.count("G") + todo.count("g") == 8 and todo.count("K") == 1 and todo.count("Q") == 1, (cap_i, k)
+    niv = Nivel(filas)
+    niv.ruta = ruta
+    return niv
 
 
 def nivel_ritmo(cap_i):
@@ -562,6 +745,8 @@ class Jugador:
         self.planeo = False
         self.desliz = 0
         self.golpe = self.golpe_tipo = self.cd = 0
+        self.racha = 0                  # pasos seguidos corriendo
+        self.lance = 0                  # pasos que le quedan al ataque en carrera
         self.golpeados = set()
         self.carga = 0
         self.pic = False
@@ -583,7 +768,11 @@ class Jugador:
         """Zona del puñetazo (solo mientras golpea)."""
         if self.golpe <= 0:
             return None
-        alc = 44 if self.golpe_tipo == 1 else 150
+        if self.golpe_tipo == 4:                                   # hacia arriba
+            return (self.x - 8, self.y - 42, self.w + 16, 48)
+        if self.golpe_tipo == 5:                                   # barrido a ras de suelo
+            return (self.x - 46, self.y + self.h - 16, self.w + 92, 16)
+        alc = ALC_GOLPE.get(self.golpe_tipo, 44)
         y = self.y + 3
         if self.desliz > 0:
             y = self.y
@@ -596,11 +785,16 @@ class Enemigo:
     def __init__(self, tipo, x, y, fase=0.0):
         self.tipo, self.x, self.y = tipo, x, y
         self.x0, self.y0 = x, y
-        self.w, self.h = (26, 26) if tipo == "e" else (26, 22)
-        self.vx = -0.9 if tipo == "e" else 0.0
+        self.w, self.h = Nivel.TAM_ENEMIGO[tipo]
+        self.vx = -0.9 if tipo == "e" else (-0.6 if tipo == "h" else 0.0)
+        self.vy = 0.0
         self.vivo = True
         self.fase = fase
         self.muerto_t = 0
+        self.cd = 40 + int(fase * 17) % 50          # espera entre saltos o disparos
+        self.dir = -1
+        self.suelo = False
+        self.inmortal = tipo in ("z", "Z")          # las sierras no se pueden vencer
 
     def rect(self):
         return (self.x, self.y, self.w, self.h)
@@ -860,20 +1054,22 @@ class Mundo:
         ix, iy = nivel.inicio
         self.jugadores = [Jugador(i, p, ix + i * 26, iy) for i, p in enumerate(personajes)]
         self.luces = [[x, y, False] for x, y in nivel.luces]
-        self.jaulas = [[x, y, False] for x, y in nivel.jaulas]
+        self.jaulas = [[x, y, False, idx, tipo] for x, y, idx, tipo in nivel.jaulas]
+        self.libres = [[x, y, False, idx] for x, y, idx in nivel.libres]
         self.enemigos = [Enemigo(t, x, y, i * 0.9) for i, (t, x, y) in enumerate(nivel.enemigos)]
-        self.resortes = [[c, r, 0] for c, r in nivel.resortes]
+        self.resortes = [[c, r, 0, pot] for c, r, pot in nivel.resortes]
         self.controles = [[x, y, False] for x, y in nivel.controles]
         self.proyectiles, self.efectos = [], []
         self.gotas = set()
         self.cp = None
-        self.cam = 0.0
+        self.cam = self.camy = 0.0
         self.temblor = 0
         self.terminado = False
         self.fin_t = 0
         self.muertes = 0
         self.jefe = Jefe(jefe_tipo, ANCHO * 0.72, 14 * T) if jefe_tipo is not None else None
         self.luces_total = len(self.luces)
+        self.centrar_camara()
 
     # ------------------------------------------------------------ utilidades
     def vivos(self):
@@ -897,7 +1093,7 @@ class Mundo:
         """¿Cabe la caja sin tocar ningún bloque?"""
         for r in range(int(y // T), int((y + h - 0.01) // T) + 1):
             for c in range(int(x // T), int((x + w - 0.01) // T) + 1):
-                if self.nivel.tile(c, r) == "#":
+                if self.nivel.tile(c, r) in SOLIDOS:
                     return False
         return True
 
@@ -952,17 +1148,35 @@ class Mundo:
             j.vx *= 0.965
             if j.desliz == 0:
                 self.levantar(j)
-        elif "abajo" in nuevo and j.suelo and abs(j.vx) > 2.4:
-            j.desliz = 26
-            j.vx = j.dir * 7.2
+        elif "abajo" in nuevo and j.suelo and abs(j.vx) > 2.4 and j.lance == 0:
+            tope = j.racha >= RACHA_TOPE
+            j.desliz = 32 if tope else 26
+            j.vx = j.dir * (8.6 if tope else 7.2)
             j.y += 14
             j.h = 20
             self.efecto("polvo", j.x + j.w / 2, j.y + j.h, -j.dir, -0.5, 18, "#e8dcc0", 6)
         # movimiento lateral
-        vmax = self.auto or (CORRER if correr else ANDAR)
+        if correr and eje != 0 and j.suelo and abs(j.vx) >= CORRER - 0.2 and j.desliz == 0:
+            j.racha += 1
+        elif eje == 0 or not correr or (j.suelo and abs(j.vx) < 3.0):
+            j.racha = 0
+        vmax = self.auto or (CORRER_TOPE if correr and j.racha >= RACHA_TOPE else (CORRER if correr else ANDAR))
+        if j.racha == RACHA_TOPE and j.suelo:
+            self.efecto_chispas(j.x + j.w / 2, j.y + j.h, "#ffffff", 6)
+        if j.racha >= RACHA_TOPE and j.suelo and self.t % 4 == 0:
+            self.efecto("polvo", j.x + j.w / 2 - j.dir * 8, j.y + j.h - 2, -j.dir * 1.5, -0.2, 14, "#f4ecd4", 5)
         if j.planeo:
             vmax *= 1.12
-        if j.desliz == 0:
+        if j.lance > 0:                                  # ataque en carrera: sale disparado hacia delante
+            j.lance -= 1
+            j.vx = j.dir * LANCE_V * (1.0 if j.lance > 4 else 0.7)
+            if not j.suelo and j.vy > 1.0:
+                j.vy = 1.0
+            if self.t % 3 == 0:
+                self.efecto("polvo", j.x + j.w / 2 - j.dir * 10, j.y + 22, -j.dir * 2.0, 0.0, 12, "#ffffff", 5)
+            if j.lance == 0:
+                j.vx = j.dir * CORRER
+        elif j.desliz == 0:
             if eje != 0:
                 j.dir = eje
                 acel = ACEL_SUELO if j.suelo else ACEL_AIRE
@@ -1015,9 +1229,26 @@ class Mundo:
             if j.pared != 0 and j.vy > PARED_V:
                 j.vy = PARED_V
         # puñetazo (pulsar) y puñetazo cargado (mantener y soltar)
-        if "ataque" in nuevo and j.cd == 0 and not j.pic:
+        if "ataque" in nuevo and j.cd == 0 and not j.pic and correr and eje == j.dir and abs(j.vx) >= 4.2 \
+                and j.desliz == 0 and j.lance == 0:
+            self.golpear(j, 3)                           # ataque en carrera
+            j.lance = DUR_GOLPE[3] - 2
+            j.carga = 0
+            self.temblor = max(self.temblor, 3)
+        elif "ataque" in nuevo and j.cd == 0 and not j.pic and "arriba" in ent:
+            self.golpear(j, 4)                           # hacia arriba
+            j.carga = 0
+        elif "ataque" in nuevo and "abajo" in ent and not j.suelo and not j.pic and j.pared == 0:
+            j.pic, j.planeo, j.vx = True, False, 0       # abajo en el aire: golpe en picado
+            j.carga = 0
+        elif "ataque" in nuevo and j.cd == 0 and not j.pic and "abajo" in ent and j.suelo and j.desliz == 0:
+            self.golpear(j, 5)                           # barrido a ras de suelo
+            j.carga = 0
+        elif "ataque" in nuevo and j.cd == 0 and not j.pic:
             self.golpear(j, 1)
             j.carga = 1
+            if j.desliz == 0 and j.suelo and abs(j.vx) < 1.0:
+                j.vx = j.dir * 1.6                       # pequeño paso al pegar
         elif "ataque" in ent and j.carga > 0:
             j.carga = min(70, j.carga + 1)
         if "ataque" not in ent and j.carga > 0:
@@ -1041,9 +1272,9 @@ class Mundo:
         # adentro del escenario (2 jugadores) y fuera del mapa
         if self.modo in ("normal", "ritmo") and len(self.jugadores) > 1:
             j.x = max(self.cam + 2, min(self.cam + ANCHO - j.w - 2, j.x))
-        if j.y > FILAS * T + 90 and self.modo != "galeria":
+        if j.y > self.nivel.h * T + 90 and self.modo != "galeria":
             self.caer(j)
-        elif j.y > FILAS * T + 90:
+        elif j.y > self.nivel.h * T + 90:
             j.x, j.y = self.nivel.inicio
             j.vx = j.vy = 0
 
@@ -1060,7 +1291,7 @@ class Mundo:
     def pisa_plataforma(self, j):
         r = int((j.y + j.h + 1) // T)
         return any(self.nivel.tile(c, r) == "=" for c in range(int(j.x // T), int((j.x + j.w - 1) // T) + 1)) \
-            and not any(self.nivel.tile(c, r) == "#" for c in range(int(j.x // T), int((j.x + j.w - 1) // T) + 1))
+            and not any(self.nivel.tile(c, r) in SOLIDOS for c in range(int(j.x // T), int((j.x + j.w - 1) // T) + 1))
 
     def mover_x(self, j, dx):
         j.x += dx
@@ -1068,7 +1299,11 @@ class Mundo:
             return
         for r in range(int(j.y // T), int((j.y + j.h - 0.01) // T) + 1):
             for c in range(int(j.x // T), int((j.x + j.w - 0.01) // T) + 1):
-                if self.nivel.tile(c, r) == "#":
+                t = self.nivel.tile(c, r)
+                if t == "x" and j.desliz > 0 and abs(j.vx) > 3:
+                    self.romper(c, r, False)          # deslizándote rompes los bloques blandos
+                    t = self.nivel.tile(c, r)
+                if t in SOLIDOS:
                     j.x = c * T - j.w if dx > 0 else (c + 1) * T
                     j.vx = 0
                     return
@@ -1082,7 +1317,7 @@ class Mundo:
             fila = int((j.y + j.h) // T)
             for c in range(c0, c1 + 1):
                 t = self.nivel.tile(c, fila)
-                if t == "#" or (t == "=" and antes <= fila * T + 0.5 and j.caer_t == 0):
+                if t in SOLIDOS or (t == "=" and antes <= fila * T + 0.5 and j.caer_t == 0):
                     j.y = fila * T - j.h
                     j.vy = 0
                     j.suelo = True
@@ -1090,7 +1325,7 @@ class Mundo:
         else:
             fila = int(j.y // T)
             for c in range(c0, c1 + 1):
-                if self.nivel.tile(c, fila) == "#":
+                if self.nivel.tile(c, fila) in SOLIDOS:
                     j.y = (fila + 1) * T
                     j.vy = 0
                     return
@@ -1100,15 +1335,15 @@ class Mundo:
             return 0
         x = int((j.x + j.w + 1) // T) if eje > 0 else int((j.x - 2) // T)
         for dy in (6, j.h / 2, j.h - 6):
-            if self.nivel.tile(x, int((j.y + dy) // T)) == "#":
+            if self.nivel.tile(x, int((j.y + dy) // T)) in SOLIDOS:
                 return eje
         return 0
 
     # ------------------------------------------------------------ ataques
     def golpear(self, j, tipo):
         j.golpe_tipo = tipo
-        j.golpe = 12 if tipo == 1 else 20
-        j.cd = 14 if tipo == 1 else 26
+        j.golpe = DUR_GOLPE[tipo]
+        j.cd = CD_GOLPE[tipo]
         j.golpeados = set()
         self.efecto("golpe", j.x + j.w / 2 + j.dir * 14, j.y + 14, j.dir, 0, 10, "#ffffff", 8)
 
@@ -1116,9 +1351,10 @@ class Mundo:
         zona = j.rect_golpe()
         if zona is None:
             return
-        dano = (1 if j.golpe_tipo == 1 else 2)
+        dano = (2 if j.golpe_tipo in (2, 3) else 1)
+        self.romper_en(zona, j.golpe_tipo >= 2, j)
         for e in self.enemigos:
-            if e.vivo and id(e) not in j.golpeados and choca(zona, e.rect()):
+            if e.vivo and not e.inmortal and id(e) not in j.golpeados and choca(zona, e.rect()):
                 j.golpeados.add(id(e))
                 self.matar(e)
         for k, ja in enumerate(self.jaulas):
@@ -1132,7 +1368,7 @@ class Mundo:
             if o is not j and o.estado == "burbuja" and choca(zona, (o.x - 6, o.y - 6, o.w + 12, o.h + 12)):
                 self.revivir(o, o.x, o.y)
         for p in self.proyectiles:
-            if p.tipo in ("bola", "nieve", "pintura", "bellota") and choca(zona, p.rect()) and j.golpe_tipo == 2:
+            if p.tipo in ("bola", "nieve", "pintura", "bellota") and choca(zona, p.rect()) and j.golpe_tipo >= 2:
                 p.vida = 0
                 self.efecto_chispas(p.x, p.y, "#ffffff", 5)
 
@@ -1144,14 +1380,44 @@ class Mundo:
             for i in range(4):
                 self.efecto("polvo", cx, cy, k * (1 + i * 0.8), -0.6, 20, "#ffffff", 6)
         zona = (cx - 74, cy - 40, 148, 44)
+        self.romper_en(zona, True)
         for e in self.enemigos:
-            if e.vivo and choca(zona, e.rect()):
+            if e.vivo and not e.inmortal and e.tipo != "h" and choca(zona, e.rect()):
                 self.matar(e)
         for k, ja in enumerate(self.jaulas):
             if not ja[2] and choca(zona, (ja[0], ja[1], 28, 28)):
                 self.romper_jaula(k)
         if self.jefe and self.jefe.vivo and choca(zona, self.jefe.rect()):
             self.jefe.herir(2, self)
+
+    def romper_en(self, zona, fuerte, j=None):
+        """Rompe los bloques rompibles que toca una zona de golpe."""
+        for rr in range(int(zona[1] // T), int((zona[1] + zona[3] - 0.01) // T) + 1):
+            for cc in range(int(zona[0] // T), int((zona[0] + zona[2] - 0.01) // T) + 1):
+                t = self.nivel.tile(cc, rr)
+                if t == "x" or (t == "X" and fuerte):
+                    self.romper(cc, rr, fuerte)
+                elif t == "X" and j is not None and ("X", cc, rr) not in j.golpeados:
+                    j.golpeados.add(("X", cc, rr))
+                    self.efecto_chispas(cc * T + 16, rr * T + 16, "#c9d3e0", 6)       # clang: este es duro
+
+    def romper(self, c, r, fuerte):
+        """Rompe un bloque rompible y los que estén pegados a él (hasta 24)."""
+        n = self.nivel
+        t = n.tile(c, r)
+        if t not in ("x", "X") or (t == "X" and not fuerte):
+            return False
+        pila, hechos = [(c, r)], 0
+        while pila and hechos < 24:
+            cc, rr = pila.pop()
+            if n.tile(cc, rr) != t:
+                continue
+            n.celdas[rr][cc] = " "
+            hechos += 1
+            self.efecto_chispas(cc * T + 16, rr * T + 16, "#c99a5b" if t == "x" else "#c9d3e0", 5)
+            pila += [(cc + 1, rr), (cc - 1, rr), (cc, rr + 1), (cc, rr - 1)]
+        self.temblor = max(self.temblor, 6)
+        return True
 
     def matar(self, e):
         e.vivo = False
@@ -1161,8 +1427,8 @@ class Mundo:
     def romper_jaula(self, k):
         ja = self.jaulas[k]
         ja[2] = True
-        self.gotas.add(k)
-        self.efecto_chispas(ja[0] + 14, ja[1] + 14, "#7ad7ff", 14)
+        self.gotas.add(ja[3])
+        self.efecto_chispas(ja[0] + 14, ja[1] + 14, "#ffe36e" if ja[4] != "G" else "#7ad7ff", 14)
         self.efecto("gotita", ja[0] + 14, ja[1] + 10, 0, -1.4, 90, "#58c8f5", 12)
 
     # ------------------------------------------------------------ daño y vida
@@ -1215,6 +1481,7 @@ class Mundo:
         j.h = 34
         if self.modo in ("normal", "ritmo"):
             self.cam = max(0.0, x - ANCHO * 0.4)
+            self.camy = self.objetivo_y(y)
 
     def revivir(self, j, x, y):
         j.estado, j.hp, j.inv = "vivo", 2, 100
@@ -1240,17 +1507,68 @@ class Mundo:
         if not e.vivo:
             e.muerto_t += 1
             return
-        if e.tipo == "e":
+        n = self.nivel
+        if e.tipo in ("e", "h"):                              # andan de un lado a otro
             e.x += e.vx
+            e.dir = 1 if e.vx > 0 else -1
             frente = e.x + (e.w + 1 if e.vx > 0 else -1)
             c = int(frente // T)
             r = int((e.y + e.h - 1) // T)
-            if self.nivel.tile(c, r) == "#" or self.nivel.tile(c, r + 1) not in ("#", "="):
+            if n.tile(c, r) in SOLIDOS or n.tile(c, r + 1) not in PISABLES:
                 e.vx = -e.vx
                 e.x += e.vx * 2
-        else:
+        elif e.tipo == "f":                                   # vuela dibujando una curva
             e.x = e.x0 + math.sin(self.t * 0.025 + e.fase) * 62
             e.y = e.y0 + math.sin(self.t * 0.05 + e.fase) * 14
+        elif e.tipo == "z":                                   # sierra que va y viene
+            e.x = e.x0 + math.sin(self.t * 0.03 + e.fase) * 96
+        elif e.tipo == "Z":                                   # sierra que sube y baja
+            e.y = e.y0 + math.sin(self.t * 0.03 + e.fase) * 80
+        elif e.tipo == "j":
+            self.mover_saltarin(e)
+        elif e.tipo == "t":
+            self.mover_torreta(e)
+
+    def mover_saltarin(self, e):
+        """Se queda quieto, mira hacia ti y pega saltos."""
+        n = self.nivel
+        e.vy = min(CAIDA_MAX, e.vy + GRAV)
+        e.y += e.vy
+        e.suelo = False
+        fila = int((e.y + e.h) // T)
+        if e.vy >= 0 and n.tile(int((e.x + e.w / 2) // T), fila) in PISABLES:
+            e.y = fila * T - e.h
+            e.vy, e.vx, e.suelo = 0.0, 0.0, True
+        if e.suelo:
+            e.cd -= 1
+            j = self.jugador_cercano(e.x, e.y)
+            e.dir = 1 if j.x > e.x else -1
+            if e.cd <= 0:
+                if abs(j.x - e.x) < 320 and abs(j.y - e.y) < 200:
+                    e.vy, e.vx, e.cd = -9.8, e.dir * 2.1, 75
+                else:
+                    e.cd = 25
+        else:
+            sig = e.x + e.vx
+            if n.tile(int((sig + (e.w if e.vx > 0 else 0)) // T), int((e.y + e.h / 2) // T)) in SOLIDOS:
+                e.vx = 0.0
+            e.x += e.vx
+
+    def mover_torreta(self, e):
+        """No se mueve: dispara bolas hacia ti si estás cerca."""
+        e.cd -= 1
+        j = self.jugador_cercano(e.x, e.y)
+        e.dir = 1 if j.x > e.x else -1
+        if e.cd <= 0:
+            dx, dy = j.x + 11 - (e.x + e.w / 2), j.y + 17 - (e.y + e.h / 2)
+            d = math.hypot(dx, dy)
+            if d < 460 and abs(dy) < 280:
+                self.proyectiles.append(Proyectil("bola", e.x + e.w / 2, e.y + 8, dx / d * 3.2, dy / d * 3.2, r=7,
+                                                  vida=220))
+                self.efecto_chispas(e.x + e.w / 2, e.y + 8, "#ffd34d", 4)
+                e.cd = 125
+            else:
+                e.cd = 20
 
     def mover_proyectiles(self):
         for p in self.proyectiles:
@@ -1262,10 +1580,10 @@ class Mundo:
             if p.tipo == "onda":
                 if p.x < T or p.x > ANCHO - T:
                     p.vida = 0
-            elif self.nivel.tile(c, r) == "#" and p.y > 0:
+            elif self.nivel.tile(c, r) in SOLIDOS and p.y > 0:
                 p.vida = 0
                 self.efecto_chispas(p.x, p.y, "#ffffff", 4)
-            elif p.y > ALTO + 40 or p.x < -40 or p.x > ANCHO + 40 and self.modo == "jefe":
+            elif p.y > self.nivel.h * T + 40 or p.x < -40 or p.x > self.nivel.w * T + 40:
                 p.vida = 0
         self.proyectiles = [p for p in self.proyectiles if p.vida > 0]
 
@@ -1295,7 +1613,7 @@ class Mundo:
         for rs in self.resortes:
             zona = (rs[0] * T, rs[1] * T + 16, T, 16)
             if choca(r, zona) and j.vy >= 0:
-                j.vy = -RESORTE_V
+                j.vy = -rs[3]
                 j.resorte, j.pic, j.suelo = True, False, False
                 rs[2] = 14
                 self.efecto_chispas(rs[0] * T + 16, rs[1] * T + 16, "#ffb347", 6)
@@ -1307,8 +1625,21 @@ class Mundo:
                 if self.nivel.tile(c, rr) == "^" and choca(r, (c * T + 5, rr * T + 14, 22, 18)):
                     self.herir(j, -j.dir)
         # enemigos
+        for lb in self.libres:
+            if not lb[2] and abs(cx - lb[0]) < 24 and abs(cy - lb[1]) < 30:
+                lb[2] = True
+                self.gotas.add(lb[3])
+                self.efecto_chispas(lb[0], lb[1], "#7ad7ff", 12)
+                self.efecto("gotita", lb[0], lb[1] - 4, 0, -1.4, 90, "#58c8f5", 12)
         for e in self.enemigos:
-            if e.vivo and choca(r, e.rect()):
+            if e.vivo and e.inmortal and choca(r, e.rect()):
+                self.herir(j, 1 if j.x < e.x else -1)
+            elif e.vivo and e.tipo == "h" and choca(r, e.rect()):
+                self.herir(j, 1 if j.x < e.x else -1)          # el erizo pincha: solo vale el puñetazo
+                if j.vy > 1:
+                    j.vy = -7.0
+                    j.pic = False
+            elif e.vivo and choca(r, e.rect()):
                 encima = j.vy > 1 and (j.y + j.h) - e.y < 20
                 if encima or j.pic or j.desliz > 0:
                     self.matar(e)
@@ -1357,6 +1688,15 @@ class Mundo:
             e.vivo = False
 
     # ------------------------------------------------------------ cámara y adornos
+    def objetivo_y(self, y):
+        """Altura de cámara para que el personaje quede un poco por debajo del centro."""
+        return max(0.0, min(self.nivel.h * T - ALTO, y - ALTO * 0.55))
+
+    def centrar_camara(self):
+        j = self.jugadores[0]
+        self.cam = max(0.0, min(self.nivel.w * T - ANCHO, j.x - ANCHO * 0.4))
+        self.camy = self.objetivo_y(j.y)
+
     def mover_camara(self):
         if self.modo == "jefe":
             self.cam = 0.0
@@ -1369,6 +1709,11 @@ class Mundo:
             objetivo = medio - ANCHO * 0.42 + vivos[0].dir * 36
         objetivo = max(0.0, min(self.nivel.w * T - ANCHO, objetivo))
         self.cam += (objetivo - self.cam) * (0.2 if self.auto else 0.1)
+        if self.nivel.h * T > ALTO:                         # niveles con subidas y bajadas
+            medio_y = sum(j.y for j in vivos) / len(vivos)
+            vy = max(j.vy for j in vivos)
+            ob = self.objetivo_y(medio_y + (50 if vy > 6 else 0))   # al caer, mira un poco más abajo
+            self.camy += (ob - self.camy) * 0.12
 
     def mover_efectos(self):
         for e in self.efectos:
@@ -1514,10 +1859,20 @@ def pose(j, t, forzar=None, quien=""):
         d.update(sy=0.94, sx=1.06, brazo=(2.9, 2.5), pies=[(3.0, 5.0), (-3.0, 5.0)])
     elif est == "herido":
         d.update(lean=-0.35, brazo=(-2.1, 2.1), pies=[(5.0, 2.0), (-5.0, 3.0)], ojos="x")
+    if est == "golpe" and j is not None and j.golpe_tipo == 4:
+        d.update(lean=-0.1, sy=1.05, brazo=(3.0, 2.7), pies=[(2.0, 1.0), (-2.0, 1.0)])
+    if est == "golpe" and j is not None and j.golpe_tipo == 5:
+        d.update(lean=-0.55, bob=-4.0, brazo=(-1.3, -0.7), pies=[(12.0, 0.8), (-6.0, 0.5)])
+    if est == "golpe" and j is not None and j.golpe_tipo == 3:
+        d.update(lean=0.55, bob=-1.0, pies=[(9.0, 0.5), (-9.0, 3.0)], brazo=(-1.2, 1.57))
+    if est == "corre" and j is not None and j.racha >= RACHA_TOPE:
+        d.update(lean=0.36, bob=d["bob"] + 0.5)
     if est == "golpe":
-        if j is not None and j.golpe > 0:
+        if j is not None and j.golpe > 0 and j.golpe_tipo in (4, 5):
+            pass
+        elif j is not None and j.golpe > 0:
             zona = j.rect_golpe()
-            total = 12 if j.golpe_tipo == 1 else 20
+            total = DUR_GOLPE.get(j.golpe_tipo, 20)
             prog = min(1.0, (total - j.golpe) / 5.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
             d["puno"] = (8.0 + zona[2] * max(0.25, prog), j.golpe_tipo)
         else:
@@ -1648,7 +2003,7 @@ def dib_salman(r, po, t, j, pj):
     r.linea(hom, mf, 3.4, V)
     if po["puno"]:
         dist, tipo = po["puno"]
-        k = 1.6 if tipo == 2 else 1.0
+        k = 1.6 if tipo == 2 else (1.3 if tipo == 3 else 1.0)
         llama(r, mf[0] - 2, mf[1], 7 * k, t, 3.0 * k)
         r.elipse(mf[0], mf[1], 3.8 * k, 3.8 * k, V)
         for a in (-0.5, 0.0, 0.5):
@@ -1709,7 +2064,7 @@ def dib_pimienta(r, po, t, j, pj):
     r.linea(hom, mf, 3.2, P)
     if po["puno"]:                                             # zarpazo con tres uñas
         dist, tipo = po["puno"]
-        k = 1.5 if tipo == 2 else 1.0
+        k = 1.5 if tipo == 2 else (1.25 if tipo == 3 else 1.0)
         r.elipse(mf[0], mf[1], 3.4 * k, 3.4 * k, CL)
         for i in (-1, 0, 1):
             r.linea((mf[0] + 3 * k, mf[1] + i * 3.4 * k - 3.2 * k), (mf[0] + 9 * k, mf[1] + i * 3.4 * k + 3.8 * k),
@@ -1755,7 +2110,7 @@ def dib_nubi(r, po, t, j, pj):
     r.linea(hom, mf, 3.4, NUBE, BORDE)
     if po["puno"]:                                              # ráfaga de viento
         dist, tipo = po["puno"]
-        k = 1.6 if tipo == 2 else 1.0
+        k = 1.6 if tipo == 2 else (1.3 if tipo == 3 else 1.0)
         for dv in (-3.0, 0.0, 3.0):
             r.linea((mf[0] - 4 * k, mf[1] + dv * k), (mf[0] - 15 * k, mf[1] + dv * k * 1.2), 0.7, AZ, None)
         r.union([(mf[0], mf[1], 3.8 * k, 3.4 * k), (mf[0] + 1.8 * k, mf[1] + 2.0 * k, 2.6 * k, 2.4 * k),
@@ -1804,7 +2159,7 @@ def dib_bolt(r, po, t, j, pj):
     r.linea((cab[0] + 2.0, cab[1] - 4.6), (cab[0] + 7.0, cab[1] - 4.6), 0.7, M2, None)
     if po["puno"]:                                                           # puño cohete
         dist, tipo = po["puno"]
-        k = 1.5 if tipo == 2 else 1.0
+        k = 1.5 if tipo == 2 else (1.25 if tipo == 3 else 1.0)
         r.linea(hom, mf, 1.0, M2)
         llama(r, mf[0] - 4 * k, mf[1], 8 * k, t, 2.8 * k)
         r.caja(mf[0], mf[1], 4.4 * k, 3.8 * k, 0, ACC)
@@ -1871,7 +2226,7 @@ def dib_fresa(r, po, t, j, pj):
     r.linea(hom, mf, 3.1, PIEL)
     if po["puno"]:                                                           # guante de hoja
         dist, tipo = po["puno"]
-        k = 1.5 if tipo == 2 else 1.0
+        k = 1.5 if tipo == 2 else (1.25 if tipo == 3 else 1.0)
         for i, dv in enumerate((-2.4, 2.4)):
             r.elipse(mf[0] - 6 * k - i * 4, mf[1] + dv * k, 1.9, 1.1, "#ff9fb8", None, ang=0.4)
         r.elipse(mf[0] + 0.5, mf[1], 5.6 * k, 3.4 * k, VE, VE2, 1, ang=0.35)
@@ -1899,12 +2254,35 @@ def dibujar_personaje(c, pj, cx, pies, dir, j, t, escala=1.0, forzar=None):
 PAL_GALERIA = dict(suelo="#9b7653", suelo2="#7b5a3c", tapa="#c79a62", tapa2="#e3bd85")
 
 
+class Plano:
+    """Hace de lienzo, pero sube todo lo que se dibuja 'oy' píxeles: así la cámara puede subir y bajar
+    sin tocar cada función de dibujo."""
+
+    def __init__(self, canvas):
+        self.lienzo, self.oy = canvas, 0.0
+
+    def __getattr__(self, nombre):
+        f = getattr(self.lienzo, nombre)
+        if not nombre.startswith("create_"):
+            return f
+
+        def crea(*a, **k):
+            if self.oy:
+                a = [v - self.oy if i % 2 else v for i, v in enumerate(a)]
+            return f(*a, **k)
+        return crea
+
+
 class Vista:
     """Todo lo que se dibuja. Usa dos capas: 'fijo' (cielo, se pinta una vez) y 'din' (cada paso)."""
 
     def __init__(self, canvas):
-        self.c = canvas
+        self.c = Plano(canvas)
         self.cap_fijo = None
+        self.cy = 0.0                       # altura de la cámara mientras se dibuja un nivel
+
+    def visible_y(self, y, margen=48):
+        return self.cy - margen < y < self.cy + ALTO + margen
 
     # ------------------------------------------------------------ fondo
     def fondo(self, pal_cielo, clave):
@@ -1940,7 +2318,7 @@ class Vista:
             else:
                 k = 0.5 + 0.3 * math.sin(wx / per + sem) + 0.2 * math.sin(wx / (per * 0.43) + sem * 2.1)
             pts += [x, y0 - amp * k - pulso * 5]
-        pts += [ANCHO + 24, ALTO, -24, ALTO]
+        pts += [ANCHO + 24, ALTO + 160, -24, ALTO + 160]
         self.c.create_polygon(*pts, fill=col, outline="", tags="din")
 
     def niebla(self, y, alto, col):
@@ -1971,78 +2349,109 @@ class Vista:
         for k in range(-1, 3):
             self.nube(k * 700 - off + 90 + (k % 2) * 160, 84 + (k % 2) * 44, 1.0 + (k % 3) * 0.25,
                       mezclar(cap["cielo"][1], "#ffffff", 0.55))
+        cielo = cap["cielo"][1]
         pico = cid in ("cumbres", "taller")
-        self.cresta(cam, 0.05, 330, 150, mezclar(cap["lejos"], cap["cielo"][1], 0.35), 210, 0.0, pico)
-        self.niebla(300, 120, cap["cielo"][1])
-        self.cresta(cam, 0.12, 392, 100, cap["lejos"], 150, 2.0, False, pulso)
-        self.niebla(350, 100, cap["cielo"][1])
-        per, fac = 260, 0.30
-        k0 = int((cam * fac) // per) - 1
-        for k in range(k0, k0 + ANCHO // per + 4):
-            sw = az(k * 7 + 3)
-            x = k * per + sw * 90 - cam * fac
-            col = mezclar(cap["medio"], cap["cerca"], 0.5)
-            self.decor(cid, x, 448, 120 + sw * 110, col, cap, k, sw)
-        self.niebla(392, 60, cap["cielo"][1])
+        self.cresta(cam, 0.05, 330, 150, mezclar(cap["lejos"], cielo, 0.45), 210, 0.0, pico)
+        self.niebla(300, 120, cielo)
+        self.cresta(cam, 0.12, 392, 100, mezclar(cap["lejos"], cielo, 0.2), 150, 2.0, False, pulso)
+        self.niebla(340, 110, cielo)
+        # dos capas de decorado: la lejana es pálida y pequeña, la cercana grande y oscura
+        for per, fac, esc, mez, base, vel in ((330, 0.2, 0.62, 0.15, 436, 0), (280, 0.42, 1.0, 0.75, 456, 1)):
+            k0 = int((cam * fac) // per) - 1
+            for k in range(k0, k0 + ANCHO // per + 4):
+                sw = az(k * 7 + 3 + vel * 91)
+                x = k * per + sw * 90 - cam * fac
+                col = mezclar(cap["medio"], cap["cerca"], mez)
+                if vel == 0:
+                    col = mezclar(col, cielo, 0.4)
+                self.decor(cid, x, base, (110 + sw * 110) * esc, col, cap, k, sw, vel)
+            if vel == 0:
+                self.niebla(380, 90, cielo)
+        self.niebla(400, 60, cielo)
 
-    def decor(self, cid, x, base, h, col, cap, k, sw):
+    def decor(self, cid, x, base, h, col, cap, k, sw, cerca=1):
         c = self.c
-        osc = mezcla_oscuro(col)
+        osc, luz = mezcla_oscuro(col), mezclar(col, "#ffffff", 0.25)
         if cid == "bosque":
-            c.create_polygon(x - 10, base + 10, x - 5, base - h * 0.6, x + 5, base - h * 0.6, x + 11, base + 10,
-                             fill=osc, outline="", tags="din")
-            top, r = base - h, 30 + h * 0.13
-            for dx, dy, rr in ((-.8, .2, .8), (.8, .25, .75), (0, -.1, 1.0), (-.35, -.7, .7), (.4, -.65, .65)):
-                c.create_oval(x + (dx - rr) * r, top + (dy - rr) * r, x + (dx + rr) * r, top + (dy + rr) * r,
-                              fill=col, outline="", tags="din")
-            lt = mezclar(col, "#ffffff", 0.22)
-            c.create_oval(x - 0.8 * r, top - 1.2 * r, x + 0.1 * r, top - 0.45 * r, fill=lt, outline="", tags="din")
-            c.create_oval(x + 0.05 * r, top - 1.0 * r, x + 0.75 * r, top - 0.4 * r, fill=lt, outline="", tags="din")
-            for i in range(3):
-                vx = x - r * 0.8 + i * r * 0.8
-                c.create_line(vx, top + 0.6 * r, vx + 2, top + 0.6 * r + 18 + (sw * 31 + i * 9) % 22,
-                              fill=osc, width=2, tags="din")
+            gr = 12 + h * 0.07
+            tronco = [x - gr * 1.9, base + 12, x - gr * .9, base - 14, x - gr * .55, base - h * .55, x - gr * .45, base - h * .8,
+                      x + gr * .45, base - h * .8, x + gr * .55, base - h * .55, x + gr * .9, base - 14, x + gr * 1.9, base + 12]
+            c.create_polygon(*tronco, fill=osc, outline="", smooth=True, tags="din")
+            c.create_polygon(x - gr * .2, base + 4, x - gr * .2, base - h * .8, x + gr * .45, base - h * .8, x + gr * .55,
+                             base - h * .55, x + gr * .9, base - 14, x + gr * 1.5, base + 8, fill=col, outline="", smooth=True,
+                             tags="din")
+            for i in (-1, 1):
+                c.create_line(x + i * gr * .25, base - 6, x + i * gr * .2, base - h * .7, fill=osc, width=2, tags="din")
+            for i in range(2 if cerca else 0):
+                c.create_oval(x - gr * .7, base - h * (.15 + .18 * i), x + gr * .1, base - h * (.15 + .18 * i) + gr * .5,
+                              fill="#6bb25a" if cerca else mezclar("#6bb25a", cap["cielo"][1], .4), outline="", tags="din")
+            top, r = base - h, 28 + h * 0.15
+            masas = ((-.85, .25, .8), (.85, .3, .75), (0, -.05, 1.0), (-.1, -.8, .7))
+            for dx, dy, rr in masas:
+                c.create_oval(x + (dx - rr) * r, top + (dy - rr) * r + r * .12, x + (dx + rr) * r, top + (dy + rr) * r + r * .12,
+                              fill=osc, outline="", tags="din")
+            for dx, dy, rr in masas:
+                c.create_oval(x + (dx - rr * .9) * r, top + (dy - rr * .9) * r, x + (dx + rr * .9) * r,
+                              top + (dy + rr * .9) * r, fill=col, outline="", tags="din")
+            for dx, dy, rr in masas[2:]:
+                c.create_oval(x + (dx - rr * .6) * r - r * .1, top + (dy - rr * .6) * r - r * .2, x + (dx + rr * .25) * r,
+                              top + (dy + rr * .1) * r, fill=luz, outline="", tags="din")
+            for i in range(3 if cerca else 0):
+                vx = x - r * 0.9 + i * r * .9
+                ln = 22 + (sw * 53 + i * 17) % 34
+                c.create_line(vx, top + .55 * r, vx + 2, top + .55 * r + ln, fill=osc, width=2, tags="din")
+                c.create_oval(vx - 3, top + .55 * r + ln - 5, vx + 5, top + .55 * r + ln + 4, fill=col, outline="", tags="din")
         elif cid == "desierto":
             if k % 3 == 0:                                   # cactus gigante
-                g = 11
-                c.create_line(x, base + 6, x, base - h * 0.7, fill=col, width=g, capstyle="round", tags="din")
+                g = 11 + 6 * cerca
+                c.create_line(x, base + 6, x, base - h * 0.7, fill=osc, width=g + 3, capstyle="round", tags="din")
+                c.create_line(x - 1, base + 6, x - 1, base - h * 0.7, fill=col, width=g, capstyle="round", tags="din")
                 for lado in (-1, 1):
                     yb = base - h * (0.3 + 0.1 * lado * (1 if sw > .5 else -1))
-                    c.create_line(x, yb, x + lado * 22, yb, fill=col, width=g - 3, capstyle="round", tags="din")
-                    c.create_line(x + lado * 22, yb, x + lado * 22, yb - 30, fill=col, width=g - 3, capstyle="round",
+                    c.create_line(x, yb, x + lado * 24, yb, fill=col, width=g - 3, capstyle="round", tags="din")
+                    c.create_line(x + lado * 24, yb, x + lado * 24, yb - 34, fill=col, width=g - 3, capstyle="round",
                                   tags="din")
-            else:                                            # mesa de roca con franjas
+                c.create_line(x - 4, base - h * .6, x - 4, base - 4, fill=luz, width=2, tags="din")
+            else:                                            # mesa de roca con franjas y rocas caídas
                 w, hh = 60 + sw * 50, 80 + sw * 60
-                pts = [x - w, base + 10, x - w * .8, base - hh * .55, x - w * .6, base - hh * .6, x - w * .55, base - hh,
-                       x + w * .55, base - hh, x + w * .6, base - hh * .6, x + w * .8, base - hh * .55, x + w, base + 10]
+                pts = [x - w, base + 10, x - w * .85, base - hh * .45, x - w * .6, base - hh * .62, x - w * .55, base - hh,
+                       x + w * .55, base - hh, x + w * .6, base - hh * .62, x + w * .85, base - hh * .45, x + w, base + 10]
                 c.create_polygon(*pts, fill=col, outline="", tags="din")
-                for i in range(3):
-                    yy = base - hh * (0.3 + 0.22 * i)
-                    c.create_line(x - w * .75, yy, x + w * .75, yy, fill=osc, width=3, tags="din")
-                c.create_rectangle(x - w * .55, base - hh, x + w * .55, base - hh + 7,
-                                   fill=mezclar(col, "#ffffff", .25), outline="", tags="din")
+                c.create_polygon(x + w * .1, base + 10, x + w * .15, base - hh, x + w * .55, base - hh, x + w * .6,
+                                 base - hh * .62, x + w * .85, base - hh * .45, x + w, base + 10, fill=osc, outline="",
+                                 tags="din")
+                for i in range(4):
+                    yy = base - hh * (0.2 + 0.2 * i)
+                    c.create_line(x - w * .8, yy, x + w * .8, yy, fill=osc if i % 2 else luz, width=3, tags="din")
+                c.create_rectangle(x - w * .55, base - hh, x + w * .55, base - hh + 8, fill=luz, outline="", tags="din")
+                for dx in (-w * 1.05, w * 1.1):
+                    c.create_oval(x + dx - 14, base - 8, x + dx + 14, base + 14, fill=osc, outline="", tags="din")
         elif cid == "cumbres":
-            c.create_rectangle(x - 5, base - 20, x + 5, base + 10, fill=osc, outline="", tags="din")
-            for i, (w, hh) in enumerate(((46, 60), (36, 52), (26, 44))):
-                yb = base - 10 - i * 42 - h * 0.15
-                c.create_polygon(x - w, yb, x, yb - hh, x + w, yb, fill=col, outline="", tags="din")
-                c.create_polygon(x - w * .45, yb - hh * .55, x, yb - hh, x + w * .45, yb - hh * .55, x + w * .2, yb - hh * .45,
-                                 x - w * .15, yb - hh * .52, fill="#ffffff", outline="", tags="din")
-        else:                                                # taller: pinceles y cuadros gigantes
+            c.create_rectangle(x - 6, base - 24, x + 6, base + 10, fill=osc, outline="", tags="din")
+            for i, (w, hh) in enumerate(((52, 60), (42, 54), (30, 46), (20, 36))):
+                yb = base - 12 - i * 40 - h * .1
+                c.create_polygon(x - w, yb, x, yb - hh, x + w, yb, fill=osc, outline="", tags="din")
+                c.create_polygon(x - w + 4, yb, x, yb - hh, x + w - 14, yb, fill=col, outline="", tags="din")
+                c.create_polygon(x - w * .5, yb - hh * .5, x, yb - hh, x + w * .5, yb - hh * .5, x + w * .25, yb - hh * .4,
+                                 x - w * .1, yb - hh * .5, fill="#ffffff", outline="", tags="din")
+        else:                                                # taller: pinceles, cuadros y paleta gigantes
             cols = ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")
             cc = cols[k % 4]
             if k % 3 == 1:
-                c.create_rectangle(x - 34, base - h, x + 34, base - h + 70, fill="#d9b25f", outline="", tags="din")
-                c.create_rectangle(x - 28, base - h + 6, x + 28, base - h + 64, fill=cc, outline="", tags="din")
-                c.create_oval(x - 14, base - h + 18, x + 8, base - h + 40, fill=mezclar(cc, "#ffffff", .4), outline="",
+                c.create_rectangle(x - 38, base - h - 4, x + 38, base - h + 76, fill="#8a5a2a", outline="", tags="din")
+                c.create_rectangle(x - 34, base - h, x + 34, base - h + 72, fill="#e6c36e", outline="", tags="din")
+                c.create_rectangle(x - 28, base - h + 6, x + 28, base - h + 66, fill=cc, outline="", tags="din")
+                c.create_oval(x - 18, base - h + 14, x + 6, base - h + 40, fill=mezclar(cc, "#ffffff", .4), outline="",
                               tags="din")
-                c.create_rectangle(x - 3, base - h + 70, x + 3, base + 10, fill=osc, outline="", tags="din")
+                c.create_oval(x + 2, base - h + 34, x + 22, base - h + 58, fill=mezclar(cc, "#000000", .25), outline="",
+                              tags="din")
+                c.create_rectangle(x - 3, base - h + 76, x + 3, base + 10, fill=osc, outline="", tags="din")
             else:
-                c.create_rectangle(x - 6, base - h * 0.8, x + 6, base + 10, fill="#c9a46a", outline="", tags="din")
-                c.create_rectangle(x - 7, base - h * 0.8 - 8, x + 7, base - h * 0.8 + 6, fill="#9aa5b1", outline="",
-                                   tags="din")
-                c.create_polygon(x - 9, base - h * 0.8 - 8, x, base - h * 0.8 - 44, x + 9, base - h * 0.8 - 8, fill=cc,
-                                 outline="", tags="din")
+                c.create_rectangle(x - 7, base - h * 0.8, x + 7, base + 10, fill="#b98c52", outline="", tags="din")
+                c.create_rectangle(x + 1, base - h * 0.8, x + 7, base + 10, fill="#8a5a2a", outline="", tags="din")
+                c.create_rectangle(x - 8, base - h * 0.8 - 8, x + 8, base - h * 0.8 + 8, fill="#9aa5b1", outline="", tags="din")
+                c.create_polygon(x - 10, base - h * 0.8 - 8, x - 5, base - h * 0.8 - 40, x, base - h * 0.8 - 56, x + 5,
+                                 base - h * 0.8 - 40, x + 10, base - h * 0.8 - 8, fill=cc, outline="", smooth=True, tags="din")
 
     # ------------------------------------------------------------ suelo y plataformas
     def labio(self, xa, xb, y0, wx0, col, col2, grosor=11):
@@ -2061,6 +2470,50 @@ class Vista:
                          fill=mezclar(col, "#000000", 0.45), outline="", smooth=True, tags="din")
         c.create_polygon(*[v for p in arriba + abajo[::-1] for v in p], fill=col, outline="", smooth=True, tags="din")
         c.create_line(*[v for p in arriba for v in (p[0], p[1] + 2)], fill=col2, width=3, smooth=True, tags="din")
+
+    def piedras(self, nivel, a, b, r, cam, cap, c0, c1, d):
+        """Piedras redondeadas con luz arriba a la izquierda y sombra abajo: da volumen al suelo."""
+        c = self.c
+        y0 = r * T
+        top = 13 if d == 0 else 1
+        paso = 2 if d >= 3 else 1                  # roca profunda: menos piedras (pesa menos)
+        for cc in range(max(a, c0), min(b, c1) + 1):
+            if paso == 2 and (cc + r) % 2:
+                continue
+            k = az(cc * 19 + r * 7)
+            x = cc * T - cam + 1 + k * 2
+            w = (T - 2 - az(cc + r * 3) * 3) + (T if paso == 2 else 0)
+            yy = y0 + top + az(cc * 5 + r) * 2
+            col = mezclar(cap["suelo"], cap["suelo2"], 0.25 + 0.5 * az(cc * 3 + r * 11))
+            col = mezclar(col, "#000000", min(0.5, 0.07 * d))
+            hh = T - top - 2
+            pts = [x + 5, yy, x + w - 5, yy, x + w, yy + 5, x + w, yy + hh - 5, x + w - 5, yy + hh, x + 5, yy + hh, x,
+                   yy + hh - 5, x, yy + 5]
+            c.create_polygon(*pts, fill=col, outline=mezclar(col, "#000000", .35), smooth=True, tags="din")
+            if d <= 1:
+                c.create_polygon(x + 4, yy + 3, x + w * .55, yy + 2, x + w * .4, yy + 7, x + 3, yy + 9,
+                                 fill=mezclar(col, "#ffffff", .22), outline="", smooth=True, tags="din")
+
+    def arbustos(self, estilo, xa, xb, y0, wx0, tapa, cap):
+        """Matas, dunas o montones que asoman por encima del borde: silueta viva, no una línea recta."""
+        c = self.c
+        osc = mezclar(tapa, "#000000", 0.3)
+        luz = cap["tapa2"]
+        x = xa + 4
+        while x < xb - 4:
+            wx = x + wx0
+            k = az(int(wx // 20) * 7 + 3)
+            if k > 0.25:
+                rr = 6 + k * 7
+                if estilo == "desierto":
+                    c.create_oval(x - rr * 1.6, y0 - rr * .7, x + rr * 1.6, y0 + 8, fill=tapa, outline="", tags="din")
+                elif estilo == "cumbres":
+                    c.create_oval(x - rr * 1.3, y0 - rr * .8, x + rr * 1.3, y0 + 8, fill="#ffffff", outline="", tags="din")
+                else:
+                    c.create_oval(x - rr * .85, y0 - rr * 1.05, x + rr * .7, y0 + 4, fill=tapa, outline="", tags="din")
+                    if k > 0.6:
+                        c.create_oval(x - rr * .6, y0 - rr * .95, x, y0 - rr * .35, fill=luz, outline="", tags="din")
+            x += 28
 
     def adorno(self, estilo, x, y0, cc, k):
         """Cositas encima y debajo del borde del suelo (flores, piedras, carámbanos...)."""
@@ -2123,19 +2576,15 @@ class Vista:
         c0, c1 = int(cam // T) - 1, int((cam + ANCHO) // T) + 1
         tapa = mezclar(cap["tapa"], "#ffffff", pulso * 0.5) if pulso > 0 else cap["tapa"]
         for (a, b, r, arriba) in nivel.runs():
-            if b < c0 or a > c1:
+            if b < c0 or a > c1 or not self.visible_y(r * T, 40):
                 continue
             x0, x1, y0 = a * T - cam, (b + 1) * T - cam, r * T
             if arriba:
-                c.create_rectangle(x0, y0, x1, y0 + T, fill=cap["suelo"], outline="", tags="din")
-                for cc in range(max(a, c0), min(b, c1) + 1):
-                    if (cc * 7 + r * 13) % 3 == 0:
-                        px = cc * T - cam + 8 + (cc * 11) % 14
-                        c.create_oval(px, y0 + 17, px + 8, y0 + 24, fill=cap["suelo2"], outline="", tags="din")
-                        c.create_oval(px + 1, y0 + 17, px + 5, y0 + 20, fill=mezclar(cap["suelo"], "#ffffff", .25),
-                                      outline="", tags="din")
+                c.create_rectangle(x0, y0, x1, y0 + T, fill=mezclar(cap["suelo2"], "#000000", 0.35), outline="", tags="din")
+                self.piedras(nivel, a, b, r, cam, cap, c0, c1, 0)
                 izq = nivel.tile(a - 1, r) != "#"
                 der = nivel.tile(b + 1, r) != "#"
+                self.arbustos(estilo, x0 - (3 if izq else 0), x1 + (3 if der else 0), y0, cam, tapa, cap)
                 self.labio(x0 - (3 if izq else 0), x1 + (3 if der else 0), y0, cam, tapa, cap["tapa2"])
                 for cc in range(max(a, c0), min(b, c1) + 1):
                     if nivel.tile(cc, r - 1) not in "#=":
@@ -2145,20 +2594,19 @@ class Vista:
                 while nivel.tile(a, rr) == "#" and d < 6:
                     d += 1
                     rr -= 1
-                fondo = mezclar(cap["suelo2"], "#000000", min(0.5, 0.1 * d))
-                c.create_rectangle(x0, y0, x1, y0 + T, fill=fondo, outline="", tags="din")
+                c.create_rectangle(x0, y0, x1, y0 + T, fill=mezclar(cap["suelo2"], "#000000", min(0.6, 0.35 + 0.08 * d)),
+                                   outline="", tags="din")
+                self.piedras(nivel, a, b, r, cam, cap, c0, c1, d + 1)
                 for cc in range(max(a, c0), min(b, c1) + 1):
-                    if (cc * 5 + r * 17) % 4 == 0:
-                        px = cc * T - cam + 6 + (cc * 13) % 14
-                        c.create_oval(px, y0 + 8, px + 10, y0 + 16, fill=mezclar(cap["suelo"], "#000000", .1 * d),
-                                      outline="", tags="din")
-                        c.create_oval(px + 1, y0 + 8, px + 6, y0 + 11, fill=mezclar(cap["suelo"], "#ffffff", .12),
-                                      outline="", tags="din")
-        for r in range(nivel.h):
+                    if nivel.tile(cc, r + 1) not in PISABLES and az(cc * 13 + r * 3) > 0.45:
+                        self.adorno_techo(estilo, cc * T - cam, y0 + T, cc, az(cc * 7 + r))
+        for r in range(max(0, int(self.cy // T) - 1), min(nivel.h, int((self.cy + ALTO) // T) + 2)):
             cc = max(0, c0)
             while cc <= min(nivel.w - 1, c1):
                 t = nivel.celdas[r][cc]
-                if t == "=":
+                if t in ("x", "X"):
+                    self.bloque_roto(cc * T - cam, r * T, t, cap)
+                elif t == "=":
                     ini = cc
                     while cc + 1 <= min(nivel.w - 1, c1 + 6) and nivel.celdas[r][cc + 1] == "=":
                         cc += 1
@@ -2168,6 +2616,41 @@ class Vista:
                     c.create_polygon(x + 2, y + T, x + 10, y + 12, x + 16, y + T, x + 22, y + 12, x + 30, y + T,
                                      fill="#eceaf2", outline="#6a6580", tags="din")
                 cc += 1
+
+    def bloque_roto(self, x, y, t, cap):
+        """x: caja de madera agrietada (se rompe de un golpe). X: bloque de hierro (puño cargado o picado)."""
+        c = self.c
+        if t == "x":
+            c.create_rectangle(x + 1, y + 1, x + T - 1, y + T - 1, fill="#c99a5b", outline="#6b4423", width=2, tags="din")
+            c.create_rectangle(x + 3, y + 3, x + T - 3, y + 8, fill="#dcb274", outline="", tags="din")
+            for yy in (13, 22):
+                c.create_line(x + 3, y + yy, x + T - 3, y + yy, fill="#8a5a2a", width=2, tags="din")
+            c.create_line(x + 12, y + 3, x + 15, y + 12, x + 11, y + 18, x + 17, y + 29, fill="#3b2412", width=2, tags="din")
+        else:
+            c.create_rectangle(x + 1, y + 1, x + T - 1, y + T - 1, fill="#8d97aa", outline="#3a4256", width=2, tags="din")
+            c.create_rectangle(x + 3, y + 3, x + T - 3, y + 9, fill="#b4bfd0", outline="", tags="din")
+            c.create_line(x + 3, y + 3, x + T - 3, y + T - 3, fill="#4a5470", width=3, tags="din")
+            c.create_line(x + T - 3, y + 3, x + 3, y + T - 3, fill="#4a5470", width=3, tags="din")
+            for dx, dy in ((5, 5), (T - 6, 5), (5, T - 6), (T - 6, T - 6)):
+                c.create_oval(x + dx - 2, y + dy - 2, x + dx + 2, y + dy + 2, fill="#e8eef7", outline="", tags="din")
+
+    def adorno_techo(self, estilo, x, y, cc, k):
+        """Lo que cuelga del techo de las cuevas."""
+        c = self.c
+        if estilo == "bosque":
+            ln = 10 + int(k * 26)
+            c.create_line(x + 8 + k * 14, y - 2, x + 9 + k * 14, y + ln, fill="#3f8a45", width=2, tags="din")
+            for yy in range(8, ln, 9):
+                c.create_oval(x + 4 + k * 14, y + yy, x + 12 + k * 14, y + yy + 5, fill="#62b857", outline="", tags="din")
+        elif estilo == "cumbres":
+            ln = 10 + int(k * 18)
+            c.create_polygon(x + 8, y - 2, x + 16, y - 2, x + 12, y + ln, fill="#d8efff", outline="#8fb0e0", tags="din")
+        elif estilo == "desierto":
+            ln = 8 + int(k * 16)
+            c.create_polygon(x + 6, y - 2, x + 18, y - 2, x + 12, y + ln, fill="#a2652c", outline="#6e4420", tags="din")
+        else:
+            col = ("#ff7eb6", "#ffd34d", "#4fd1c5", "#8ab4ff")[cc % 4]
+            c.create_line(x + 12, y - 2, x + 12, y + 8 + int(k * 22), fill=col, width=3, capstyle="round", tags="din")
 
     def isla(self, x0, x1, y, wx0, cap, tapa):
         """Plataforma flotante: tierra redondeada con hierba encima y raíces colgando."""
@@ -2190,7 +2673,7 @@ class Vista:
         c, cid = self.c, cap["id"]
         osc = mezclar(cap["tapa"], "#000000", 0.55)
         base = 14 * T
-        if m.modo != "galeria":
+        if m.modo != "galeria" and m.nivel.h <= FILAS:
             c0 = int(cam // 56) - 1
             for i in range(c0, c0 + ANCHO // 56 + 3):
                 col = int(((i * 56) + 20) // T)
@@ -2203,6 +2686,34 @@ class Vista:
                 for dx, hh in ((-5, .7), (0, 1.0), (5, .6)):
                     c.create_polygon(x + dx - 3, base + 2, x + dx + (3 if dx > 0 else -3) * 0.6 + math.sin(t * 0.05 + i) * 1.5,
                                      base + 2 - h * hh, x + dx + 3, base + 2, fill=osc, outline="", tags="din")
+
+        # siluetas enormes y desenfocadas en primer plano (dan profundidad)
+        for i in range(-1, 3):
+            wx = i * 1500 + 700 + az(i + 70) * 500
+            x = (wx - cam * 1.6 + 3000) % 4500 - 900
+            if not -200 < x < ANCHO + 200:
+                continue
+            ancho = 34 + az(i + 5) * 26
+            osc2 = mezclar(cap["cerca"], "#000000", 0.62)
+            if cid in ("bosque", "taller"):
+                c.create_polygon(x - ancho, ALTO, x - ancho * .55, 140, x - ancho * .45, -10, x + ancho * .45, -10,
+                                 x + ancho * .6, 140, x + ancho, ALTO, fill=osc2, outline="", smooth=True, stipple="gray50",
+                                 tags="din")
+                c.create_oval(x - ancho * 2.2, -50, x + ancho * 2.2, 70, fill=osc2, outline="", stipple="gray50", tags="din")
+            elif cid == "cumbres":
+                c.create_polygon(x - ancho * .8, ALTO, x - ancho * .3, 220, x, 80, x + ancho * .3, 220, x + ancho * .8, ALTO,
+                                 fill=osc2, outline="", stipple="gray75", tags="din")
+            else:
+                c.create_polygon(x - ancho, ALTO, x - ancho * .6, 200, x - ancho * .4, 60, x + ancho * .4, 60,
+                                 x + ancho * .6, 200, x + ancho, ALTO, fill=osc2, outline="", smooth=True, stipple="gray75",
+                                 tags="din")
+        # viñeta: bordes más oscuros
+        borde = mezclar(cap["cielo"][0], "#000000", 0.7)
+        for i, st in enumerate(("gray12", "gray12")):
+            g = 70 - i * 22
+            c.create_rectangle(0, 0, g, ALTO, fill=borde, outline="", stipple=st, tags="din")
+            c.create_rectangle(ANCHO - g, 0, ANCHO, ALTO, fill=borde, outline="", stipple=st, tags="din")
+            c.create_rectangle(0, 0, ANCHO, g * .6, fill=borde, outline="", stipple=st, tags="din")
         # hojas / carámbanos / goteos que cuelgan del borde de arriba
         for i in range(-1, 4):
             wx = i * 700 + 120 + az(i + 40) * 300
@@ -2279,32 +2790,55 @@ class Vista:
                              outline="#3d6b4a", tags="din")
         for rs in m.resortes:
             x, y = rs[0] * T - cam, rs[1] * T
-            h = 6 if rs[2] > 0 else 14
+            if not self.visible_y(y):
+                continue
+            grande = rs[3] > RESORTE_V * 1.2
+            h = 6 if rs[2] > 0 else (16 if grande else 14)
+            col, col2 = ("#6bd66b", "#2f8a3a") if grande else ("#ff7a59", "#a8402a")
             c.create_rectangle(x + 8, y + 32 - h - 6, x + 24, y + 32, fill="#d8d4e4", outline="#6a6580", tags="din")
-            c.create_rectangle(x + 3, y + 32 - h - 12, x + 29, y + 32 - h - 5, fill="#ff7a59", outline="#a8402a",
-                               tags="din")
+            if grande:
+                c.create_rectangle(x + 2, y + 28, x + 30, y + 32, fill="#6a6580", outline="", tags="din")
+                c.create_rectangle(x - 2, y + 32 - h - 14, x + 34, y + 32 - h - 4, fill=col, outline=col2, width=2, tags="din")
+                c.create_rectangle(x + 2, y + 32 - h - 12, x + 30, y + 32 - h - 9, fill="#c9f5c9", outline="", tags="din")
+            else:
+                c.create_rectangle(x + 3, y + 32 - h - 12, x + 29, y + 32 - h - 5, fill=col, outline=col2, tags="din")
+        for lb in m.libres:
+            x = lb[0] - cam
+            if lb[2] or not -40 < x < ANCHO + 40 or not self.visible_y(lb[1]):
+                continue
+            c.create_oval(x - 17, lb[1] - 17, x + 17, lb[1] + 17, fill="#bfeaff", outline="", stipple="gray25", tags="din")
+            self.gotita(x, lb[1], 9, t + lb[3] * 7)
         for k, ja in enumerate(m.jaulas):
             x = ja[0] - cam
-            if ja[2] or not -40 < x < ANCHO + 40:
+            if ja[2] or not -40 < x < ANCHO + 40 or not self.visible_y(ja[1]):
                 continue
-            self.gotita(x + 14, ja[1] + 16, 9, t + k * 7)
-            c.create_rectangle(x - 1, ja[1] - 1, x + 29, ja[1] + 29, fill="", outline="#7b6a58", width=2, tags="din")
+            real = ja[4] != "G"
+            self.gotita(x + 14, ja[1] + 16, 9, t + k * 7, "#ffd34d" if ja[4] == "K" else ("#ff9ec8" if ja[4] == "Q" else "#58c8f5"))
+            if real:                                                       # corona del Rey / tiara de la Reina
+                cx_, cy_ = x + 14, ja[1] + 3 + math.sin((t + k * 7) * 0.15) * 2
+                c.create_polygon(cx_ - 8, cy_ + 5, cx_ - 9, cy_ - 4, cx_ - 4, cy_, cx_, cy_ - 6, cx_ + 4, cy_, cx_ + 9, cy_ - 4,
+                                 cx_ + 8, cy_ + 5, fill="#ffe36e", outline="#a56a14", tags="din")
+                c.create_oval(cx_ - 1.5, cy_ - 1, cx_ + 1.5, cy_ + 2, fill="#e8546a" if ja[4] == "K" else "#62d0ff",
+                              outline="", tags="din")
+            barra = "#c9a13a" if real else "#7b6a58"
+            c.create_rectangle(x - 1, ja[1] - 1, x + 29, ja[1] + 29, fill="", outline=barra, width=2, tags="din")
             for i in (7, 14, 21):
-                c.create_line(x + i, ja[1], x + i, ja[1] + 28, fill="#7b6a58", width=2, tags="din")
+                c.create_line(x + i, ja[1], x + i, ja[1] + 28, fill=barra, width=2, tags="din")
         for e in m.enemigos:
             self.enemigo(e, cam, t)
 
     def enemigo(self, e, cam, t):
         c = self.c
         x, y = e.x - cam, e.y
-        if not -40 < x < ANCHO + 40:
+        if not -120 < x < ANCHO + 120 or not self.visible_y(y, 100):
             return
         if not e.vivo:
             k = e.muerto_t / 20.0
             c.create_oval(x - 6 * k, y - 6 * k, x + e.w + 6 * k, y + e.h + 6 * k, fill="", outline="#ffe36e",
                           width=3, tags="din")
             return
-        if e.tipo == "e":
+        tp = e.tipo
+        if tp == "e":
             pat = math.sin(t * 0.3) * 3
             c.create_oval(x, y, x + e.w, y + e.h, fill="#9b4fd1", outline="#4f2178", width=2, tags="din")
             c.create_oval(x + 3 + pat, y + e.h - 6, x + 11 + pat, y + e.h + 1, fill="#4f2178", outline="", tags="din")
@@ -2315,7 +2849,7 @@ class Vista:
                 c.create_oval(x + dx + 2 + ojo / 4, y + 8, x + dx + 4 + ojo / 4, y + 12, fill=NEGRO, outline="", tags="din")
             c.create_line(x + 5, y + 4, x + 12, y + 7, fill="#2b0f45", width=2, tags="din")
             c.create_line(x + 21, y + 4, x + 14, y + 7, fill="#2b0f45", width=2, tags="din")
-        else:
+        elif tp == "f":
             ala = math.sin(t * 0.4) * 8
             c.create_oval(x - 10, y - 4 - ala, x + 6, y + 8, fill="#ffd1e8", outline="#c0508a", tags="din")
             c.create_oval(x + e.w - 6, y - 4 - ala, x + e.w + 10, y + 8, fill="#ffd1e8", outline="#c0508a", tags="din")
@@ -2323,6 +2857,57 @@ class Vista:
             for dx in (6, 15):
                 c.create_oval(x + dx, y + 5, x + dx + 6, y + 12, fill=BLANCO, outline="", tags="din")
                 c.create_oval(x + dx + 2, y + 7, x + dx + 4, y + 11, fill=NEGRO, outline="", tags="din")
+        elif tp == "h":                                   # erizo con pinchos
+            cx_, cy_ = x + e.w / 2, y + e.h / 2
+            for i in range(9):
+                a = -3.1416 + i * 0.3927
+                px, py = cx_ + math.cos(a) * 16, cy_ + math.sin(a) * 14
+                c.create_polygon(cx_ + math.cos(a - 0.25) * 10, cy_ + math.sin(a - 0.25) * 9, px * 1.0, py - 2,
+                                 cx_ + math.cos(a + 0.25) * 10, cy_ + math.sin(a + 0.25) * 9, fill="#e8e0c8",
+                                 outline="#6b5a3a", tags="din")
+            c.create_oval(x + 1, y + 5, x + e.w - 1, y + e.h, fill="#b8743c", outline="#5b3a1c", width=2, tags="din")
+            ox = 5 if e.vx > 0 else -5
+            for dx in (-5, 3):
+                c.create_oval(cx_ + dx + ox * .3 - 3, cy_ - 1, cx_ + dx + ox * .3 + 3, cy_ + 5, fill=BLANCO, outline="", tags="din")
+                c.create_oval(cx_ + dx + ox * .5 - 1, cy_ + 1, cx_ + dx + ox * .5 + 1.5, cy_ + 4, fill=NEGRO, outline="", tags="din")
+            pat = math.sin(t * 0.3) * 2
+            c.create_oval(x + 4 + pat, y + e.h - 3, x + 11 + pat, y + e.h + 2, fill="#5b3a1c", outline="", tags="din")
+            c.create_oval(x + 19 - pat, y + e.h - 3, x + 26 - pat, y + e.h + 2, fill="#5b3a1c", outline="", tags="din")
+        elif tp == "j":                                   # saltarín: una rana que se estira al saltar
+            est = 1.0 if e.suelo else 1.25
+            hh = e.h * est
+            yy = y + e.h - hh
+            c.create_oval(x - 2, yy + hh * .25, x + e.w + 2, yy + hh, fill="#4fc36a", outline="#1f6b34", width=2, tags="din")
+            c.create_oval(x + 5, yy + hh * .55, x + e.w - 5, yy + hh * .95, fill="#bff0b0", outline="", tags="din")
+            for dx in (4, e.w - 11):
+                c.create_oval(x + dx, yy, x + dx + 8, yy + 9, fill=BLANCO, outline="#1f6b34", tags="din")
+                c.create_oval(x + dx + 2 + e.dir, yy + 2, x + dx + 6 + e.dir, yy + 7, fill=NEGRO, outline="", tags="din")
+            c.create_line(x + 7, yy + hh * .6, x + e.w - 7, yy + hh * .6, fill="#1f6b34", width=2, tags="din")
+            if e.suelo:
+                for dx in (-5, e.w - 3):
+                    c.create_oval(x + dx, y + e.h - 6, x + dx + 8, y + e.h + 1, fill="#2f8a3a", outline="", tags="din")
+        elif tp == "t":                                   # torreta de piedra
+            c.create_rectangle(x, y + 12, x + e.w, y + e.h, fill="#8d8a9c", outline="#3a3750", width=2, tags="din")
+            c.create_rectangle(x + 3, y + 14, x + e.w - 3, y + 18, fill="#b9b6c8", outline="", tags="din")
+            c.create_oval(x + 3, y + 2, x + e.w - 3, y + 20, fill="#6e6a85", outline="#3a3750", width=2, tags="din")
+            cx_ = x + e.w / 2
+            carga = 1 - max(0, e.cd) / 125.0
+            c.create_line(cx_, y + 10, cx_ + e.dir * 15, y + 6, fill="#2a2740", width=7, capstyle="round", tags="din")
+            c.create_oval(cx_ - 3, y + 7, cx_ + 3, y + 13, fill="#ff7a59" if carga > .85 else "#3a3750", outline="", tags="din")
+        else:                                             # sierras
+            cx_, cy_ = x + e.w / 2, y + e.h / 2
+            if tp == "z":
+                c.create_line(e.x0 - cam - 96 + e.w / 2, cy_, e.x0 - cam + 96 + e.w / 2, cy_, fill="#4a4660", width=3, tags="din")
+            else:
+                c.create_line(cx_, e.y0 - 80 + e.h / 2, cx_, e.y0 + 80 + e.h / 2, fill="#4a4660", width=3, tags="din")
+            pts = []
+            for i in range(16):
+                a = i * 0.3927 + t * 0.25
+                r = 16 if i % 2 == 0 else 11
+                pts += [cx_ + math.cos(a) * r, cy_ + math.sin(a) * r]
+            c.create_polygon(*pts, fill="#d8dce6", outline="#4a4660", width=2, tags="din")
+            c.create_oval(cx_ - 6, cy_ - 6, cx_ + 6, cy_ + 6, fill="#8a90a8", outline="#4a4660", tags="din")
+            c.create_oval(cx_ - 2, cy_ - 2, cx_ + 2, cy_ + 2, fill="#3a3750", outline="", tags="din")
 
     def proyectiles(self, m, cam):
         c = self.c
@@ -2467,7 +3052,7 @@ class Vista:
         self.texto(ANCHO / 2, 18, titulo, 13, BLANCO)
         if m.modo in ("normal",):
             self.gotita(ANCHO / 2 - 34, 46, 7, 0)
-            self.texto(ANCHO / 2 - 20, 46, f"{len(m.gotas)}/3", 12, "#8be0ff", "w")
+            self.texto(ANCHO / 2 - 20, 46, f"{len(m.gotas)}/{GOTITAS_NIVEL}", 12, "#8be0ff", "w")
         if m.modo == "ritmo":
             total = max(1, m.nivel.w * T - ANCHO)
             k = max(0.0, min(1.0, m.cam / total))
@@ -2483,15 +3068,27 @@ class Vista:
         """Dibuja una pantalla de juego completa."""
         c = self.c
         self.limpiar()
+        c.oy = 0
         self.fondo(cap["cielo"], cap["id"])
-        cam = m.cam
+        cam, camy = m.cam, m.camy
         if m.temblor > 0:
             cam += math.sin(m.t * 3.1) * min(5, m.temblor * 0.6)
+            camy += math.cos(m.t * 2.7) * min(4, m.temblor * 0.5)
+        self.cy = camy
         pulso = 0.0
         if m.modo == "ritmo":
             beat = (m.t * cap["bpm"] / 3600.0) % 1.0
             pulso = max(0.0, 1.0 - beat * 3.0)
+        c.oy = min(camy * 0.08, 50)                      # el fondo sube un poquito con la altura
         self.parallax(cap, cam, m.t, pulso)
+        c.oy = 0
+        alto_nivel = m.nivel.h * T
+        if alto_nivel > ALTO:                            # más profundo = más oscuro, como una cueva
+            prof = camy / max(1.0, alto_nivel - ALTO)
+            for lim, st in ((0.2, "gray12"), (0.5, "gray25"), (0.8, "gray50")):
+                if prof > lim:
+                    c.create_rectangle(0, 0, ANCHO, ALTO, fill="#0d0b1e", outline="", stipple=st, tags="din")
+        c.oy = camy
         self.tiles(m.nivel, cap, cam, pulso)
         self.objetos(m, cap, cam)
         if m.jefe:
@@ -2500,14 +3097,15 @@ class Vista:
         for j in m.jugadores:
             self.personaje(j, cam, m.t)
         self.efectos(m, cam)
+        fin = m.nivel.fin
+        if fin:
+            self.portal(fin[0] + 16 - cam, fin[1] + 40, m.t)
+        c.oy = 0
         self.frente(m, cap, cam, m.t)
         self.hud(m, titulo)
         if m.modo == "ritmo":
             r = 5 + pulso * 7
             c.create_oval(ANCHO / 2 - r, 66 - r, ANCHO / 2 + r, 66 + r, fill="#ff7eb6", outline=BLANCO, tags="din")
-        fin = m.nivel.fin
-        if fin:
-            self.portal(fin[0] + 16 - cam, fin[1] + 40, m.t)
 
     def portal(self, x, y, t):
         c = self.c
@@ -2572,7 +3170,10 @@ class Juego:
         self.canvas.pack()
         self.teclado = Teclado(self.root)
         self.vista = Vista(self.canvas)
-        self.mandos = [MandoTeclado(self.teclado, TECLAS_J1), MandoTeclado(self.teclado, TECLAS_J2)]
+        self.mandos = []
+        self.actualizar_mandos()
+        self.ctl_q = self.ctl_sel = 0
+        self.ctl_espera = False
         self.dos = False
         self.t = 0
         self.estado = "titulo"
@@ -2634,6 +3235,12 @@ class Juego:
             self.proximo = time.monotonic()
         self.root.after(max(1, espera), self.bucle)
 
+    def actualizar_mandos(self):
+        self.mandos = [MandoTeclado(self.teclado, mapa_teclas(self.datos, q)) for q in (0, 1)]
+
+    def teclas_de(self, q, accion):
+        return mapa_teclas(self.datos, q)[accion]
+
     def pulsa(self, *teclas):
         return self.teclado.toma(*teclas)
 
@@ -2642,7 +3249,7 @@ class Juego:
             self.sel = (self.sel - 1) % n
         if self.pulsa("down", "s"):
             self.sel = (self.sel + 1) % n
-        return self.pulsa("return", "x", "space", "z")
+        return self.pulsa("return", "x", "o", "space", "z")
 
     # ------------------------------------------------------------ transiciones (iris)
     def abrir_iris(self, rect, cap_i, despues=None):
@@ -2679,7 +3286,7 @@ class Juego:
 
     # ------------------------------------------------------------ título
     def paso_titulo(self):
-        items = ["Jugar", "Jugar con un amigo", "Elegir personaje", "Salir"]
+        items = ["Jugar", "Jugar con un amigo", "Elegir personaje", "Controles", "Salir"]
         if self.mover_menu(len(items)):
             if self.sel == 0:
                 self.dos = False
@@ -2690,6 +3297,9 @@ class Juego:
             elif self.sel == 2:
                 self.dos = False
                 self.abrir_personajes(0, "titulo")
+            elif self.sel == 3:
+                self.estado, self.ctl_sel, self.ctl_espera = "controles", 0, False
+                return
             else:
                 self.cerrar()
                 return
@@ -2714,8 +3324,85 @@ class Juego:
         for i, s in enumerate(items):
             col = "#ffe36e" if i == self.sel else BLANCO
             v.texto(ANCHO / 2, 276 + i * 40, ("▶ " if i == self.sel else "") + s, 20, col)
-        v.texto(ANCHO / 2, ALTO - 24, f"Hola, {self.usuario}   ·   ↑↓ elegir   ·   X o Enter aceptar", 12,
+        v.texto(ANCHO / 2, ALTO - 24, f"Hola, {self.usuario}   ·   ↑↓ elegir   ·   O o Enter aceptar", 12,
                 "#e8e4f5", negrita=False)
+
+    # ------------------------------------------------------------ controles (cambiar teclas)
+    def paso_controles(self):
+        n = len(ACCIONES) + 2                       # las acciones + "Restablecer" + "Volver"
+        if self.ctl_espera:
+            nuevas = [k for k in self.teclado.nuevas]
+            if self.pulsa("escape"):
+                self.ctl_espera = False
+            elif nuevas:
+                self.asignar_tecla(self.ctl_q, ACCIONES[self.ctl_sel], nuevas[0])
+                self.ctl_espera = False
+        else:
+            if self.pulsa("left", "right"):
+                self.ctl_q = 1 - self.ctl_q
+            if self.pulsa("up", "w"):
+                self.ctl_sel = (self.ctl_sel - 1) % n
+            if self.pulsa("down", "s"):
+                self.ctl_sel = (self.ctl_sel + 1) % n
+            if self.pulsa("escape"):
+                self.estado, self.sel = "titulo", 3
+                return
+            if self.pulsa("return", "space"):
+                if self.ctl_sel < len(ACCIONES):
+                    self.ctl_espera = True
+                elif self.ctl_sel == len(ACCIONES):
+                    self.datos["teclas"]["j%d" % (self.ctl_q + 1)] = {}
+                    self.actualizar_mandos()
+                    self.guardar()
+                else:
+                    self.estado, self.sel = "titulo", 3
+                    return
+        self.dib_controles()
+
+    def asignar_tecla(self, q, accion, tecla):
+        """Pone la tecla a la acción; si otra acción de ese jugador la usaba, se intercambian."""
+        mapa = mapa_teclas(self.datos, q)
+        antes = mapa[accion][0] if mapa[accion] else None
+        mias = self.datos["teclas"]["j%d" % (q + 1)]
+        for otra, teclas in mapa.items():
+            if otra != accion and tecla in teclas:
+                if antes:
+                    mias[otra] = antes
+                else:
+                    mias[otra] = "sin_tecla"
+        mias[accion] = tecla
+        self.actualizar_mandos()
+        self.guardar()
+
+    def dib_controles(self):
+        v, c = self.vista, self.canvas
+        v.limpiar()
+        v.fondo(("#3a2a66", "#c86cb8"), "personajes")
+        v.texto(ANCHO / 2, 40, "Controles", 28)
+        for q in (0, 1):
+            v.texto(ANCHO / 2 - 150 + q * 300, 84, "Jugador %d" % (q + 1), 18,
+                    "#ffe36e" if q == self.ctl_q else "#d9cfe8")
+        mapa = mapa_teclas(self.datos, self.ctl_q)
+        for i, a in enumerate(ACCIONES):
+            y = 130 + i * 36
+            sel = i == self.ctl_sel
+            if sel:
+                c.create_rectangle(170, y - 15, ANCHO - 170, y + 15, fill="#fff7e6", outline="#ffe36e", width=3, tags="din")
+            v.texto(200, y, NOMBRES_ACCION[a], 15, NEGRO if sel else BLANCO, "w", sombra=not sel)
+            if sel and self.ctl_espera:
+                txt = "pulsa una tecla..."
+            else:
+                txt = " / ".join(nombre_tecla(k) for k in mapa[a] if k != "sin_tecla") or "-"
+            v.texto(ANCHO - 200, y, txt, 15, "#b04dd0" if sel else "#ffe36e", "e", sombra=not sel)
+        for k, txt in enumerate(("Restablecer las teclas de este jugador", "Volver")):
+            i = len(ACCIONES) + k
+            y = 130 + i * 36 + 8
+            sel = i == self.ctl_sel
+            if sel:
+                c.create_rectangle(170, y - 15, ANCHO - 170, y + 15, fill="#fff7e6", outline="#ffe36e", width=3, tags="din")
+            v.texto(ANCHO / 2, y, txt, 15, NEGRO if sel else BLANCO, sombra=not sel)
+        v.texto(ANCHO / 2, ALTO - 22, "← → cambiar de jugador   ·   ↑ ↓ elegir   ·   Enter cambiar la tecla   ·   Esc volver",
+                12, "#f5f0ff", negrita=False)
 
     # ------------------------------------------------------------ elegir personaje
     def abrir_personajes(self, quien, volver):
@@ -2731,7 +3418,7 @@ class Juego:
             self.sel = (self.sel + 1) % n
         if self.pulsa("escape"):
             self.salir_personajes()
-        elif self.pulsa("return", "x", "space", "z"):
+        elif self.pulsa("return", "x", "o", "space", "z"):
             clave = "personaje" if self.quien == 0 else "personaje2"
             self.datos[clave] = PERSONAJES[self.sel]["id"]
             self.guardar()
@@ -2775,7 +3462,7 @@ class Juego:
                 v.texto(x0 + 12, y + 17, val, 11, "#2a1a50", "w", sombra=False, negrita=False)
         v.texto(ANCHO / 2, ALTO - 46, "Todos miden y corren igual: solo cambia cómo saltan, planean y pegan.", 12,
                 "#f5f0ff", negrita=False)
-        v.texto(ANCHO / 2, ALTO - 22, "← →  elegir   ·   X o Enter aceptar   ·   Esc volver", 12, "#f5f0ff", negrita=False)
+        v.texto(ANCHO / 2, ALTO - 22, "← →  elegir   ·   O o Enter aceptar   ·   Esc volver", 12, "#f5f0ff", negrita=False)
 
     # ------------------------------------------------------------ galería
     def ir_galeria(self, conservar=False):
@@ -2819,10 +3506,10 @@ class Juego:
             self.estado = "titulo"
             self.sel = 0
             return
-        if self.pulsa("t") or (armario and self.pulsa("x", "f")):
+        if self.pulsa("t") or (armario and self.pulsa("x", "o", *self.teclas_de(0, "ataque"))):
             self.abrir_personajes(0, "galeria")
             return
-        if self.cuadro_ahora and (self.pulsa("x") or (self.dos and self.pulsa("f"))):
+        if self.cuadro_ahora and (self.pulsa("x", "o", *self.teclas_de(0, "ataque")) or (self.dos and self.pulsa(*self.teclas_de(1, "ataque")))):
             self.entrar_cuadro(*self.cuadro_ahora)
         if self.estado == "galeria":
             self.dib_galeria()
@@ -2866,14 +3553,14 @@ class Juego:
         for j in m.jugadores:
             v.personaje(j, cam, m.t)
         v.efectos(m, cam)
-        v.texto(ANCHO - 18, 22, f"Gotitas {total_gotitas(self.datos)}/{len(CAPITULOS) * 12}", 15, "#8be0ff", "e")
+        v.texto(ANCHO - 18, 22, f"Gotitas {total_gotitas(self.datos)}/{len(CAPITULOS) * GOTITAS_CAP}", 15, "#8be0ff", "e")
         v.texto(ANCHO - 18, 46, f"Luces {total_luces(self.datos)}", 15, "#ffe36e", "e")
-        pista = "← → andar   ·   X entrar en un cuadro   ·   T cambiar de personaje   ·   Esc título"
+        pista = f"{nombre_tecla(self.teclas_de(0, 'izq')[0])} {nombre_tecla(self.teclas_de(0, 'der')[0])} andar   ·   {nombre_tecla(self.teclas_de(0, 'ataque')[0])} entrar en un cuadro   ·   T cambiar de personaje   ·   Esc título"
         v.texto(ANCHO / 2, ALTO - 14, pista, 11, "#f5f0ff", negrita=False)
         if self.cuadro_ahora:
             cap_i, k = self.cuadro_ahora
             ab = cuadro_abierto(self.datos, cap_i, k)
-            v.texto(ANCHO / 2, 100, "X: entrar" if ab else "Cerrado: " + motivo_cerrado(self.datos, cap_i, k), 18,
+            v.texto(ANCHO / 2, 100, "R: entrar" if ab else "Cerrado: " + motivo_cerrado(self.datos, cap_i, k), 18,
                     "#ffe36e" if ab else "#ff9a9a")
         if self.aviso:
             v.texto(ANCHO / 2, 140, self.aviso[0], 20, "#ff9a9a")
@@ -2900,9 +3587,17 @@ class Juego:
         if d["hecho"]:
             c.create_oval(sx + 34, 134, sx + 62, 162, fill="#5dd67a", outline=NEGRO, width=2, tags="din")
             v.texto(sx + 48, 148, "OK", 9, BLANCO, sombra=False)
-        if k < 4:
+        if k < 3:
+            n = len(d["gotitas"])
+            v.gotita(sx - 22, 330, 6, 0, "#58c8f5" if n else "#6a5a90")
+            v.texto(sx - 10, 331, f"{n}/{GOTITAS_NIVEL}", 10, "#2c86b8" if n < GOTITAS_NIVEL else "#2f9a4a", "w",
+                    sombra=False)
+            for i, (idx, col) in enumerate(((8, "#ffd34d"), (9, "#ff9ec8"))):        # Rey y Reina
+                c.create_oval(sx + 24 + i * 10, 326, sx + 31 + i * 10, 333, fill=col if idx in d["gotitas"] else "#6a5a90",
+                              outline=NEGRO, tags="din")
+        elif k == 3:
             for i in range(3):
-                libre = i in d["gotitas"] or (k == 3 and d["hecho"])
+                libre = i in d["gotitas"] or d["hecho"]
                 v.gotita(sx - 24 + i * 24, 330, 6, 0, "#58c8f5" if libre else "#6a5a90")
 
     # ------------------------------------------------------------ jugar un nivel
@@ -2910,20 +3605,19 @@ class Juego:
         self.cap_i, self.k = cap_i, k
         cap = CAPITULOS[cap_i]
         if k < 3:
-            self.mundo = Mundo(nivel_normal(cap_i, k), self.pjs(), "normal", semilla=cap["semillas"][k])
+            self.mundo = Mundo(nivel_aventura(cap_i, k), self.pjs(), "normal", semilla=cap["semillas"][k])
         elif k == 3:
             self.mundo = Mundo(nivel_arena(), self.pjs(), "jefe", semilla=cap["semillas"][0], jefe_tipo=cap_i)
         else:
             vel = 128.0 * cap["bpm"] / 3600.0
             self.mundo = Mundo(nivel_ritmo(cap_i), self.pjs(), "ritmo", semilla=cap["semillas"][1], auto=vel)
-        self.mundo.cam = 0.0
         self.estado = "nivel"
         self.sel = 0
         self.abrir_iris((ANCHO / 2 - 4, ALTO / 2 - 3, ANCHO / 2 + 4, ALTO / 2 + 3), cap_i)
 
     def paso_nivel(self):
         m = self.mundo
-        if self.pulsa("escape", "p"):
+        if self.pulsa("escape"):
             self.estado, self.sel = "pausa", 0
             return
         m.paso([mando.leer() for mando in self.mandos[:len(m.jugadores)]])
@@ -2937,7 +3631,7 @@ class Juego:
 
     def paso_pausa(self):
         items = ["Continuar", "Reiniciar el nivel", "Salir a la galería"]
-        if self.pulsa("escape", "p"):
+        if self.pulsa("escape"):
             self.estado = "nivel"
             return
         if self.mover_menu(len(items)):
@@ -2953,6 +3647,8 @@ class Juego:
         self.dib_nivel()
         self.canvas.create_rectangle(0, 0, ANCHO, ALTO, fill=NEGRO, outline="", stipple="gray50", tags="din")
         self.vista.texto(ANCHO / 2, 170, "PAUSA", 40)
+        self.vista.texto(ANCHO / 2, 392, f"{nombre_tecla(self.teclas_de(0, 'ataque')[0])} puñetazo (hacia donde apuntas, mantén = cargado)  ·  {nombre_tecla(self.teclas_de(0, 'correr')[0])} correr  ·  corriendo + puñetazo = ataque en carrera", 12, BLANCO, negrita=False)
+        self.vista.texto(ANCHO / 2, 414, "Saltar (mantén = planear)  ·  abajo corriendo = deslizar  ·  abajo en el aire = picado  ·  teclas en Controles", 12, BLANCO, negrita=False)
         for i, s in enumerate(items):
             self.vista.texto(ANCHO / 2, 240 + i * 40, ("▶ " if i == self.sel else "") + s, 20,
                              "#ffe36e" if i == self.sel else BLANCO)
@@ -2964,7 +3660,7 @@ class Juego:
         d = self.datos["niveles"].setdefault(nid, nivel_nuevo())
         d["hecho"] = True
         d["luces"] = max(d["luces"], min(luces, m.luces_total))
-        d["gotitas"] = sorted(set(d["gotitas"]) | {g for g in m.gotas if g < 3})
+        d["gotitas"] = sorted(set(d["gotitas"]) | {g for g in m.gotas if g < GOTITAS_NIVEL})
         d["mejor"] = m.t if d["mejor"] is None else min(d["mejor"], m.t)
         d["muertes"] = m.muertes
         self.guardar()
@@ -2972,14 +3668,14 @@ class Juego:
         if self.k == 3:
             estrellas = 3 if m.muertes == 0 else (2 if m.muertes <= 2 else 1)
         else:
-            estrellas = 1 + (frac >= 0.6) + (frac >= 0.9 and (self.k == 4 or len(m.gotas) == 3))
+            estrellas = 1 + (frac >= 0.6) + (frac >= 0.9 and (self.k == 4 or len(m.gotas) == GOTITAS_NIVEL))
         self.resultado = dict(luces=luces, total=m.luces_total, gotas=len(m.gotas), tiempo=m.t,
                               estrellas=estrellas, muertes=m.muertes)
         self.estado, self.t_res = "resultado", 0
 
     def paso_resultado(self):
         self.t_res += 1
-        if self.t_res > 30 and self.pulsa("return", "x", "space", "z"):
+        if self.t_res > 30 and self.pulsa("return", "x", "o", "space", "z"):
             self.cuadro = (self.cap_i, self.k)
             self.ir_galeria()
             return
@@ -3007,12 +3703,12 @@ class Juego:
             c.create_polygon(*pts, fill=col, outline=NEGRO, width=2, tags="din")
         v.texto(ANCHO / 2, 290, f"Luces: {r['luces']} / {r['total']}", 17, "#a56a14", sombra=False)
         if self.k < 3:
-            v.texto(ANCHO / 2, 322, f"Gotitas: {r['gotas']} / 3", 17, "#2c86b8", sombra=False)
+            v.texto(ANCHO / 2, 322, f"Gotitas: {r['gotas']} / {GOTITAS_NIVEL}", 17, "#2c86b8", sombra=False)
         elif self.k == 3:
             v.texto(ANCHO / 2, 322, "Gotitas liberadas: 3 / 3", 17, "#2c86b8", sombra=False)
         v.texto(ANCHO / 2, 354, f"Tiempo: {tiempo_texto(r['tiempo'])}   ·   Caídas: {r['muertes']}", 14, NEGRO,
                 sombra=False, negrita=False)
-        v.texto(ANCHO / 2, 410, "X: volver a la galería   ·   R: repetir", 13, "#4a3a70", sombra=False, negrita=False)
+        v.texto(ANCHO / 2, 410, "Enter: volver a la galería   ·   R: repetir", 13, "#4a3a70", sombra=False, negrita=False)
 
 
 # ============================================================== PRINCIPAL
