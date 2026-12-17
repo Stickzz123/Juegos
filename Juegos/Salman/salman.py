@@ -1822,11 +1822,23 @@ class Rig:
         self.poli(arriba + abajo[::-1], color, borde, 2, True)
 
 
+def pose_vuelta(prog):
+    """Vuelta de 360 grados (dos giros) sobre sí mismo, de lado, con los brazos abiertos a la altura normal.
+    El cuerpo se ve de lado, luego de frente, luego de espaldas...: sx = cos(ángulo) (negativo = da la vuelta)."""
+    a = prog * 6.2832 * 2.0
+    cs, sn = math.cos(a), math.sin(a)
+    sx = math.copysign(max(0.5, abs(cs)), cs)
+    largo = 10.0 * max(0.55, abs(sn)) / abs(sx)           # los brazos se ven largos de frente y cortos de lado,
+                                                          # pero en pantalla nunca más largos que un brazo normal
+    return dict(lean=0.0, sx=sx, bob=1.0 + abs(sn) * 0.8, pies=[(2.4, 0.8), (-2.4, 0.8)],
+                brazo=(1.57, -1.57), largo=largo, giro=a)
+
+
 def pose(j, t, forzar=None, quien=""):
     """Postura del cuerpo según lo que hace el jugador. Ángulos: 0 = hacia abajo, + = hacia delante.
     'pies' son los dos pies (delante, detrás) como (u, v)."""
     d = dict(est="quieto", lean=0.0, rot=0.0, bob=0.0, sx=1.0, sy=1.0, ojos="normal", puno=None, carga=0,
-             pies=[(2.8, 0.0), (-2.8, 0.0)], brazo=(-0.2, 0.2), ritmo=0.0)
+             pies=[(2.8, 0.0), (-2.8, 0.0)], brazo=(-0.2, 0.2), ritmo=0.0, mano=None, patada=0.0, giro=None)
     vx = abs(j.vx) if j else 0.0
     est = forzar
     if est is None:
@@ -1875,18 +1887,24 @@ def pose(j, t, forzar=None, quien=""):
         d.update(sy=0.94, sx=1.06, brazo=(2.9, 2.5), pies=[(3.0, 5.0), (-3.0, 5.0)])
     elif est == "herido":
         d.update(lean=-0.35, brazo=(-2.1, 2.1), pies=[(5.0, 2.0), (-5.0, 3.0)], ojos="x")
-    if est == "golpe" and j is not None and j.golpe_tipo == 4:
-        d.update(lean=-0.1, sy=1.05, brazo=(3.0, 2.7), pies=[(2.0, 1.0), (-2.0, 1.0)])
+    if est == "golpe" and j is not None and j.golpe_tipo == 4:          # uppercut: el puño sube por encima de la cabeza
+        total = DUR_GOLPE[4]
+        k = min(1.0, (total - j.golpe) / 4.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
+        d.update(lean=-0.12, sy=1.04, brazo=(2.2, -0.6), pies=[(3.0, 1.5 + 3 * k), (-3.0, 0.0)],
+                 puno=(0.0, 4), mano=(7.0, 20.0 + 22.0 * k))
     if est == "golpe" and j is not None and j.golpe_tipo == 5:
         d.update(lean=-0.55, bob=-4.0, brazo=(-1.3, -0.7), pies=[(12.0, 0.8), (-6.0, 0.5)])
     if est == "golpe" and j is not None and j.golpe_tipo == 3:
         prog = (DUR_GOLPE[3] - j.golpe) / float(DUR_GOLPE[3])
-        cs = math.cos(prog * 6.2832 * 2.0)                  # gira de lado, como una peonza, con los brazos abiertos
-        cs = 0.62 + 0.38 * abs(cs)                           # el cuerpo se afina al girar, pero los brazos siguen abiertos
-        d.update(lean=0.0, sx=cs, bob=1.5, pies=[(2.0, 1.0), (-2.0, 1.0)], brazo=(1.57, -1.57), largo=17)
+        d.update(pose_vuelta(prog))
     if est == "corre" and j is not None and j.racha >= RACHA_TOPE:
         d.update(lean=0.36, bob=d["bob"] + 0.5)
-    if est == "golpe":
+    if est == "golpe" and j is not None and j.golpe > 0 and j.golpe_tipo in (1, 2) and not j.suelo:
+        total = DUR_GOLPE[j.golpe_tipo]                     # en el aire: patada
+        k = min(1.0, (total - j.golpe) / 4.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
+        d.update(lean=-0.3 * k, brazo=(-0.9, 1.9), pies=[(3.0 + 12.0 * k, 3.0 + 5.0 * k), (-3.5, 5.0)],
+                 patada=max(0.2, k) * (1.4 if j.golpe_tipo == 2 else 1.0))
+    elif est == "golpe":
         if j is not None and j.golpe > 0 and j.golpe_tipo in (3, 4, 5):
             pass
         elif j is not None and j.golpe > 0:
@@ -1935,7 +1953,9 @@ def anclas(po):
     cab = (hip[0] + sl * 15.5, hip[1] + cl * 15.5)
     largo = po.get("largo", 10)
     manos = [(hom[0] + math.sin(b) * largo, hom[1] - math.cos(b) * largo) for b in po["brazo"]]
-    if po["puno"]:
+    if po.get("mano"):
+        manos[0] = (hom[0] + po["mano"][0], hip[1] + po["mano"][1] - 11.0)
+    elif po["puno"]:
         manos[0] = (hom[0] + po["puno"][0], hom[1] - 0.5)
     return hip, hom, cue, cab, po["pies"], manos
 
@@ -2024,7 +2044,8 @@ def dib_salman(r, po, t, j, pj):
     if po["puno"]:
         dist, tipo = po["puno"]
         k = 1.6 if tipo == 2 else (1.3 if tipo == 3 else 1.0)
-        llama(r, mf[0] - 2, mf[1], 7 * k, t, 3.0 * k)
+        if tipo != 4:
+            llama(r, mf[0] - 2, mf[1], 7 * k, t, 3.0 * k)
         r.elipse(mf[0], mf[1], 3.8 * k, 3.8 * k, V)
         for a in (-0.5, 0.0, 0.5):
             r.elipse(mf[0] + 3.4 * k, mf[1] + a * 4.0 * k, 1.1, 1.1, BAR, None)
@@ -2131,7 +2152,7 @@ def dib_nubi(r, po, t, j, pj):
     if po["puno"]:                                              # ráfaga de viento
         dist, tipo = po["puno"]
         k = 1.6 if tipo == 2 else (1.3 if tipo == 3 else 1.0)
-        for dv in (-3.0, 0.0, 3.0):
+        for dv in ((-3.0, 0.0, 3.0) if tipo != 4 else ()):
             r.linea((mf[0] - 4 * k, mf[1] + dv * k), (mf[0] - 15 * k, mf[1] + dv * k * 1.2), 0.7, AZ, None)
         r.union([(mf[0], mf[1], 3.8 * k, 3.4 * k), (mf[0] + 1.8 * k, mf[1] + 2.0 * k, 2.6 * k, 2.4 * k),
                  (mf[0] + 1.8 * k, mf[1] - 2.0 * k, 2.6 * k, 2.4 * k)], NUBE, BORDE)
@@ -2181,7 +2202,8 @@ def dib_bolt(r, po, t, j, pj):
         dist, tipo = po["puno"]
         k = 1.5 if tipo == 2 else (1.25 if tipo == 3 else 1.0)
         r.linea(hom, mf, 1.0, M2)
-        llama(r, mf[0] - 4 * k, mf[1], 8 * k, t, 2.8 * k)
+        if tipo != 4:
+            llama(r, mf[0] - 4 * k, mf[1], 8 * k, t, 2.8 * k)
         r.caja(mf[0], mf[1], 4.4 * k, 3.8 * k, 0, ACC)
         r.caja(mf[0] + 1.0 * k, mf[1], 2.0 * k, 1.8 * k, 0, M, None)
     else:
@@ -2247,7 +2269,7 @@ def dib_fresa(r, po, t, j, pj):
     if po["puno"]:                                                           # guante de hoja
         dist, tipo = po["puno"]
         k = 1.5 if tipo == 2 else (1.25 if tipo == 3 else 1.0)
-        for i, dv in enumerate((-2.4, 2.4)):
+        for i, dv in enumerate((-2.4, 2.4) if tipo != 4 else ()):
             r.elipse(mf[0] - 6 * k - i * 4, mf[1] + dv * k, 1.9, 1.1, "#ff9fb8", None, ang=0.4)
         r.elipse(mf[0] + 0.5, mf[1], 5.6 * k, 3.4 * k, VE, VE2, 1, ang=0.35)
         r.linea((mf[0] - 3 * k, mf[1] - 0.8 * k), (mf[0] + 4 * k, mf[1] + 1.2 * k), 0.5, VE2, None)
@@ -2258,10 +2280,36 @@ def dib_fresa(r, po, t, j, pj):
 SKINS = dict(salamandra=dib_salman, gata=dib_pimienta, nube=dib_nubi, robot=dib_bolt, fresa=dib_fresa)
 
 
+def estela_giro(c, r, po, escala, delante):
+    """Un aro blanco a la altura de los brazos: la mitad de atrás se dibuja antes que el cuerpo."""
+    hom = anclas(po)[1]
+    cx, cy = r.cx, r.p(0, hom[1])[1]
+    rx, ry = 17 * r.s, 4.5 * r.s
+    ini = 180 if delante else 0
+    c.create_arc(cx - rx, cy - ry, cx + rx, cy + ry, start=ini, extent=180, style="arc", outline="#ffffff",
+                 width=max(2, int(2 * escala)), tags="din")
+
+
 def dibujar_personaje(c, pj, cx, pies, dir, j, t, escala=1.0, forzar=None):
     po = pose(j, t, forzar, pj["id"])
     r = Rig(c, cx, pies, dir, escala, po["sx"], po["sy"], po["rot"])
+    if po["giro"] is not None:                               # estela de la vuelta (detrás)
+        estela_giro(c, r, po, escala, False)
     SKINS[pj["forma"]](r, po, t, j, pj)
+    if po["giro"] is not None:
+        estela_giro(c, r, po, escala, True)
+    if po["patada"]:                                         # rayas de velocidad detrás del pie
+        pu, pv = po["pies"][0]
+        for dv in (-3.5, 3.5):
+            x0, y0 = r.p(pu - 4, pv + dv)
+            x1, y1 = r.p(pu - 4 - 8 * po["patada"], pv + dv)
+            c.create_line(x0, y0, x1, y1, fill="#ffffff", width=max(1, 2 * escala), tags="din")
+    if po["mano"] and po["puno"]:                            # rayas debajo del puño que sube
+        mu, mv = anclas(po)[5][0]
+        for du in (-4.5, 4.5):
+            x0, y0 = r.p(mu + du, mv - 2)
+            x1, y1 = r.p(mu + du, mv - 8)
+            c.create_line(x0, y0, x1, y1, fill="#ffffff", width=max(1, 2 * escala), tags="din")
     if po["carga"]:                                          # el puño cargado brilla
         mano = anclas(po)[5][0]
         x, y = r.p(*mano)
@@ -3295,6 +3343,17 @@ def g_puno(t, m, e):
     return {"ataque"} if t in (24, 25) else set()
 
 
+def g_patada(t, m, e):
+    acc = set()
+    if 10 <= t < 34:
+        acc.add("salto")
+    if 10 <= t < 50:
+        acc.add("der")
+    if t in (26, 27):
+        acc.add("ataque")
+    return acc
+
+
 def g_cargado(t, m, e):
     return {"ataque"} if 10 <= t < 66 else set()
 
@@ -3374,8 +3433,11 @@ MOVIMIENTOS = [
          desc=["En el aire, pégate a una pared y pulsa saltar: sales rebotado hacia el otro lado.",
                "Entre dos paredes puedes ir subiendo a saltos."]),
     dict(nombre="Puñetazo", teclas=lambda K: f"{K('ataque')}", ciclo=120, cosas=[(8, 23, "x")], inicio=(4, 23), guion=g_puno,
-         desc=["Golpe rápido de corto alcance, también en el aire. Rompe cajas de madera y vence enemigos.",
+         desc=["Golpe rápido de corto alcance. Rompe cajas de madera y vence enemigos.",
                "Da un pasito al pegar. Con la dirección eliges hacia dónde pegas."]),
+    dict(nombre="Patada en el aire", teclas=lambda K: f"{K('ataque')}  en el aire", ciclo=100, cosas=[], inicio=(4, 23),
+         guion=g_patada,
+         desc=["En el aire el golpe es una patada. Hace lo mismo que el puñetazo (y cargada, lo mismo que el cargado)."]),
     dict(nombre="Puñetazo cargado", teclas=lambda K: f"mantén {K('ataque')} y suelta", ciclo=140,
          cosas=rect_(8, 8, 22, 23, "X"), inicio=(3, 23), guion=g_cargado,
          desc=["Mantén el botón: el puño brilla en amarillo cuando está listo. Al soltar llega mucho más lejos,",
@@ -3468,6 +3530,29 @@ OBJETOS = [
                "agarrarse a bordes y lianas, plataformas que se mueven, y más salas secretas."], uso=""),
 ]
 
+# ---- la sala de movimientos: un pasillo con un cuadro grande por movimiento
+SALA_X0 = 8                  # baldosas antes del primer cuadro
+SALA_PASO = 11               # baldosas de un cuadro al siguiente
+SALA_MEDIO = 150             # medio ancho de un cuadro (píxeles)
+SALA_ZOOM = 2.6              # lo cerca que se ve el personaje dentro del cuadro
+
+
+def sala_x(i):
+    return (SALA_X0 + i * SALA_PASO + SALA_PASO / 2.0) * T
+
+
+def partir(texto, ancho):
+    """Parte un texto en líneas de como mucho 'ancho' letras."""
+    lineas, act = [], ""
+    for p in texto.split(" "):
+        if act and len(act) + 1 + len(p) > ancho:
+            lineas.append(act)
+            act = p
+        else:
+            act = (act + " " + p) if act else p
+    return lineas + [act] if act else lineas
+
+
 class Juego:
     def __init__(self, usuario):
         self.usuario = usuario
@@ -3484,6 +3569,7 @@ class Juego:
         self.actualizar_mandos()
         self.ctl_q = self.ctl_sel = 0
         self.guia = None
+        self.sala = None
         self.ctl_espera = False
         self.dos = False
         self.t = 0
@@ -3834,7 +3920,8 @@ class Juego:
         if cap_i < 0:                                   # cuadros de la guía: siempre abiertos
             self.cuadro = (cap_i, k)
             sx = cuadro_x(cap_i, k) - self.mundo.cam
-            self.cerrar_iris((sx - 44, 150, sx + 44, 280), 0, 5 + k, lambda: self.abrir_guia(k))
+            self.cerrar_iris((sx - 44, 150, sx + 44, 280), 0, 5 + k,
+                             (lambda: self.abrir_sala()) if k == 0 else (lambda: self.abrir_guia(k)))
             return
         if not cuadro_abierto(self.datos, cap_i, k):
             self.aviso = [motivo_cerrado(self.datos, cap_i, k), 110]
@@ -4047,6 +4134,183 @@ class Juego:
         if g["tipo"] == 1 and g["m"] is not None:
             v.texto(ANCHO - 18, 20, "Puedes moverte y probarlo tú", 13, "#ffe36e", "e")
         v.texto(ANCHO / 2, ALTO - 16, "←  →  cambiar de página   ·   Esc  volver a la galería", 12, "#f5f0ff", negrita=False)
+
+    # ------------------------------------------------------------ sala de movimientos (para revisar animaciones)
+    def abrir_sala(self):
+        n = len(MOVIMIENTOS)
+        ancho = SALA_X0 + n * SALA_PASO + 6
+        g = [[" "] * ancho for _ in range(FILAS)]
+        for r in range(14, FILAS):
+            g[r] = ["#"] * ancho
+        g[13][3] = "P"
+        self.sala = dict(m=Mundo(Nivel(["".join(f) for f in g]), self.pjs()[:1], "galeria"),
+                         pj=PERSONAJE_IDS.index(self.datos["personaje"]), lento=False, cajas=False,
+                         demos={}, cerca=None)
+        self.estado = "sala"
+        self.abrir_iris((ANCHO / 2 - 4, ALTO / 2 - 3, ANCHO / 2 + 4, ALTO / 2 + 3), 0)
+
+    def demo(self, i):
+        """El mundo pequeño donde el personaje repite el movimiento i (se crea al verlo)."""
+        d = self.sala["demos"].get(i)
+        if d is None:
+            mov = MOVIMIENTOS[i]
+            m = Mundo(escenario(mov["cosas"], mov["inicio"]), [PERSONAJES[self.sala["pj"]]], "galeria", semilla=5)
+            j = m.jugadores[0]
+            d = dict(m=m, t=0, e={"aire": 0}, camx=j.x + j.w / 2)
+            self.sala["demos"][i] = d
+        return d
+
+    def paso_sala(self):
+        s = self.sala
+        m = s["m"]
+        if self.pulsa("escape"):
+            self.sala = None
+            self.ir_galeria(conservar=True)
+            return
+        if self.pulsa("t"):
+            s["pj"] = (s["pj"] + 1) % len(PERSONAJES)
+            s["demos"] = {}
+        if self.pulsa("l"):
+            s["lento"] = not s["lento"]
+        if self.pulsa("h"):
+            s["cajas"] = not s["cajas"]
+        m.paso([self.mandos[0].leer()])
+        j = m.jugadores[0]
+        s["cerca"] = min(range(len(MOVIMIENTOS)), key=lambda i: abs(sala_x(i) - (j.x + j.w / 2)))
+        if not s["lento"] or self.t % 4 == 0:
+            for i in range(len(MOVIMIENTOS)):
+                if abs(sala_x(i) - m.cam - ANCHO / 2) < ANCHO / 2 + 160:
+                    self.paso_demo(i)
+        self.dib_sala()
+
+    def paso_demo(self, i):
+        d, mov = self.demo(i), MOVIMIENTOS[i]
+        m = d["m"]
+        j = m.jugadores[0]
+        d["e"]["aire"] = 0 if j.suelo else d["e"]["aire"] + 1
+        ent = frozenset(a for a in mov["guion"](d["t"], m, d["e"]) if a in ACCIONES)
+        m.paso([ent])
+        d["t"] += 1
+        d["camx"] += (j.x + j.w / 2 - d["camx"]) * 0.3
+        if d["t"] >= mov["ciclo"]:
+            del self.sala["demos"][i]
+
+    def dib_sala(self):
+        s, v, c = self.sala, self.vista, self.canvas
+        m = s["m"]
+        v.limpiar()
+        v.c.oy = 0
+        v.fondo(("#2a2142", "#4a3a70"), "sala")
+        cam = m.cam
+        c.create_rectangle(0, 0, ANCHO, 14 * T, fill="#a898cf", outline="", tags="din")
+        c.create_rectangle(0, 14 * T - 18, ANCHO, 14 * T, fill="#8878b0", outline="", tags="din")
+        v.tiles(m.nivel, dict(PAL_GALERIA), cam)
+        for i in range(len(MOVIMIENTOS)):
+            sx = sala_x(i) - cam
+            if -SALA_MEDIO < sx < ANCHO + SALA_MEDIO:
+                self.dib_panel(i, sx)
+        if cam < 6 * T:
+            v.texto(20 - cam, 200, "Sala de", 22, "#2a1f45", "w", sombra=False)
+            v.texto(20 - cam, 230, "movimientos", 22, "#2a1f45", "w", sombra=False)
+        for j in m.jugadores:
+            v.personaje(j, cam, m.t)
+        mov = MOVIMIENTOS[s["cerca"]]
+        v.texto(ANCHO / 2, 470, f"{s['cerca'] + 1}. {mov['nombre']}", 15, "#ffe36e")
+        for k, linea in enumerate(mov["desc"][:2]):
+            v.texto(ANCHO / 2, 494 + k * 17, linea, 11, BLANCO, negrita=False)
+        pj = PERSONAJES[s["pj"]]["nombre"]
+        extra = ("   ·   CÁMARA LENTA" if s["lento"] else "") + ("   ·   ZONAS DE GOLPE" if s["cajas"] else "")
+        v.texto(ANCHO / 2, ALTO - 10, f"A D andar   ·   T personaje ({pj})   ·   L cámara lenta   ·   H zonas de golpe"
+                f"   ·   Esc salir{extra}", 10, "#f5f0ff", negrita=False)
+
+    def dib_panel(self, i, sx):
+        """Un cuadro grande de la pared: el número y nombre, la animación de cerca y las teclas."""
+        s, v, c = self.sala, self.vista, self.canvas
+        mov = MOVIMIENTOS[i]
+        cerca = s["cerca"] == i
+        x0, x1 = sx - SALA_MEDIO, sx + SALA_MEDIO
+        c.create_rectangle(x0, 24, x1, 380, fill="#e1b85f" if cerca else "#a7753f", outline=NEGRO, width=3, tags="din")
+        c.create_rectangle(x0 + 8, 32, x1 - 8, 64, fill="#fff7e6", outline="", tags="din")
+        v.texto(sx, 48, f"{i + 1}. {mov['nombre']}", 12, NEGRO, sombra=False)
+        caja = (x0 + 8, 70, x1 - 8, 318)
+        self.dib_demo(i, caja)
+        c.create_rectangle(x0 + 8, 324, x1 - 8, 372, fill="#fff7e6", outline="", tags="din")
+        for k, linea in enumerate(partir(mov["teclas"](self.nombre_de_tecla_j1), 34)[:2]):
+            v.texto(sx, 340 + k * 18, linea, 11, "#b04dd0", sombra=False)
+
+    def dib_demo(self, i, caja):
+        """La animación vista de cerca: la cámara sigue al personaje y todo se ve SALA_ZOOM veces más grande."""
+        v, c = self.vista, self.canvas
+        d = self.demo(i)
+        m = d["m"]
+        j = m.jugadores[0]
+        bx0, by0, bx1, by1 = caja
+        E = SALA_ZOOM
+        for k, col in enumerate(("#bfe6ff", "#d7f0ff", "#ecf8ff")):
+            c.create_rectangle(bx0, by0 + k * (by1 - by0) / 3, bx1, by0 + (k + 1) * (by1 - by0) / 3,
+                               fill=col, outline="", tags="din")
+        base = by1 - 26                                     # dónde están los pies cuando pisa el suelo
+        pie_w = j.y + j.h
+        lift = GUIA_SUELO * T - pie_w
+        pie_s = base - min(max(0.0, lift) * E, 120)
+        cx = (bx0 + bx1) / 2
+        px = lambda wx: cx + (wx - d["camx"]) * E
+        py = lambda wy: pie_s + (wy - pie_w) * E
+
+        def rect(x0, y0, x1, y1, **k):                      # rectángulo recortado a la caja
+            x0, x1 = max(bx0, x0), min(bx1, x1)
+            y0, y1 = max(by0, y0), min(by1, y1)
+            if x0 < x1 and y0 < y1:
+                c.create_rectangle(x0, y0, x1, y1, tags="din", **k)
+
+        n = m.nivel
+        c0 = int((d["camx"] - (bx1 - bx0) / 2 / E) // T) - 1
+        c1 = int((d["camx"] + (bx1 - bx0) / 2 / E) // T) + 1
+        r0 = int((pie_w - (pie_s - by0) / E) // T) - 1
+        r1 = int((pie_w + (by1 - pie_s) / E) // T) + 1
+        for r in range(max(0, r0), min(n.h, r1 + 1)):
+            for cc in range(max(0, c0), min(n.w, c1 + 1)):
+                t = n.celdas[r][cc]
+                if t == " ":
+                    continue
+                X0, Y0, X1, Y1 = px(cc * T), py(r * T), px(cc * T + T), py(r * T + T)
+                if t == "#":
+                    rect(X0, Y0, X1, Y1, fill="#9b7653", outline="#7b5a3c")
+                    if n.tile(cc, r - 1) == " ":
+                        rect(X0, Y0, X1, Y0 + 6 * E, fill="#c79a62", outline="")
+                elif t == "x":
+                    rect(X0 + 2, Y0 + 2, X1 - 2, Y1 - 2, fill="#c99a5b", outline="#6b4423", width=3)
+                elif t == "X":
+                    rect(X0 + 2, Y0 + 2, X1 - 2, Y1 - 2, fill="#8d97aa", outline="#3a4256", width=3)
+                elif t == "=":
+                    rect(X0, Y0, X1, Y0 + 8 * E, fill="#6fbf4a", outline="#3f7a2a")
+        if pie_s >= base - 1:                               # rayitas en el suelo para ver que avanza
+            paso = 16 * E
+            off = (-d["camx"] * E) % paso
+            x = bx0 + off
+            while x < bx1:
+                if by0 < base + 6 < by1:
+                    c.create_line(x, base + 4, x - 8, base + 12, fill="#7b5a3c", width=2, tags="din")
+                x += paso
+        for e in m.enemigos:
+            if e.vivo:
+                ex0, ey0, ex1, ey1 = px(e.x), py(e.y), px(e.x + e.w), py(e.y + e.h)
+                if bx0 < ex0 and ex1 < bx1 and by0 < ey0 and ey1 < by1:
+                    c.create_oval(ex0, ey0, ex1, ey1, fill="#9b4fd1", outline="#4f2178", width=3, tags="din")
+        if self.sala["cajas"]:
+            rect(px(j.x), py(j.y), px(j.x + j.w), py(j.y + j.h), fill="", outline="#2f7bd6", width=2)
+            z = j.rect_golpe()
+            if z:
+                rect(px(z[0]), py(z[1]), px(z[0] + z[2]), py(z[1] + z[3]), fill="", outline="#e4463c", width=3)
+        if by0 + 20 < pie_s < by1 + 140:
+            v.dibuja_pj(PERSONAJES[self.sala["pj"]], px(j.x + j.w / 2), pie_s, j.dir, j, m.t, E)
+        for e in m.efectos:                                 # chispas y polvo, también de cerca
+            if e[0] in ("chispa", "polvo"):
+                ex, ey = px(e[1]), py(e[2])
+                rr = e[8] * E * 0.6 * (e[5] / e[6] if e[0] == "chispa" else 1.0)
+                if bx0 < ex - rr and ex + rr < bx1 and by0 < ey - rr and ey + rr < by1:
+                    c.create_oval(ex - rr, ey - rr, ex + rr, ey + rr, fill=e[7], outline="",
+                                  stipple="gray50" if e[0] == "polvo" else "", tags="din")
 
     def nombre_de_tecla_j1(self, accion):
         k = [t for t in mapa_teclas(self.datos, 0)[accion] if t != "sin_tecla"]
