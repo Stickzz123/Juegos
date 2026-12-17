@@ -13,7 +13,7 @@ parte de sí misma que no quiere que llegue arriba.
     Con 5 corazones se abre el primer capítulo secreto; con 15, el segundo.
     Vestuario: pulsa V en el mapa o en el título para cambiar de skin.
     Pruebas de tiempo: termina un capítulo por debajo del tiempo objetivo para ganar el reloj.
-    Flor dorada: aparece al terminar un capítulo. Llévala hasta el final sin caerte ni una vez.
+    Flor dorada: empiezas cada capítulo con ella detrás. Llévala hasta el final sin caerte.
 
 Se abre con:   python3 celeste.py --usuario NOMBRE
 Tu progreso se guarda en  partidas/NOMBRE.json  (al coger cosas, al acabar y al cerrar).
@@ -3261,7 +3261,10 @@ class Mundo:
         self.ritmo_pend = set()
         if p.dorada_disp and s.pos == p.inicio and not p.llevando("dorada"):
             sx, sy = s.spawns[0]
-            self.premios.append(Cosa("Y", sx + W / 2 + 50, sy + 6, fantasma=False))
+            fx, fy = sx + W / 2, sy - 34                    # flotando justo encima de la escaladora
+            if self.choca(int(fx) - 12, int(fy) - 12, 24, 24):
+                fx, fy = sx + W / 2 + 50, sy + 6            # si arriba hay techo, a su lado
+            self.premios.append(Cosa("Y", fx, fy, fantasma=False))
 
     # ---------------------------------------------------------- choques
     def celda(self, tx, ty, bordes=True):
@@ -3535,6 +3538,7 @@ class Mundo:
         if o.tipo == "Y":
             self.p.seguir("dorada", "dorada", o.x, o.y)
             self.ev.append(("coge",))
+            self.p.eventos.append(("dorada_cogida",))
             return
         self.chispas(o.x, o.y, 30, "#7fdcff" if o.tipo == "H" else ORO, 6)
         self.p.eventos.append(("corazon" if o.tipo == "H" else "cinta", o.fantasma))
@@ -3765,7 +3769,7 @@ class Partida:
         g = guardado
         self.flores_ya = set(g["flores"])
         self.corazon_ya, self.cinta_ya = g["corazon"], g["cinta"]
-        self.dorada_disp = g["completado"] and continuar is None and pos is None
+        self.dorada_disp = continuar is None and pos is None      # al empezar cualquier capítulo de cero
         self.vistos = vistos
         self.reloj = self.tiempo = self.muertes = 0
         self.rotos, self.abiertas, self.usadas = set(), set(), set()
@@ -3783,6 +3787,10 @@ class Partida:
             self.pos = pos
         sala = self.salas[self.pos]
         self.respawn = spawn or sala.spawns[0]
+        if self.dorada_disp:                            # la flor dorada empieza detrás de ti
+            x, y = self.respawn
+            self.seguir("dorada", "dorada", x + W / 2 - 20, y - 6)
+            self.dorada_disp = False
         self.entrar(None, llegada=continuar is not None)
 
     # ---------------------------------------------------------- seguidores
@@ -3832,14 +3840,10 @@ class Partida:
         self.entrar(j)
 
     def reaparecer(self):
-        """Tras caerse: se pierden las flores y llaves que llevabas. Con la flor dorada, al principio."""
+        """Tras caerse: se pierden las flores, las llaves y la flor dorada que llevabas."""
         dorada = self.llevando("dorada")
         self.seguidores = []
         if dorada:
-            self.pos = self.inicio
-            self.respawn = self.salas[self.pos].spawns[0]
-            self.rotos, self.abiertas, self.usadas = set(), set(), set()
-            self.salas_visitadas = 0
             self.eventos.append(("dorada_perdida",))
         self.entrar(None, llegada=True)
 
@@ -5967,9 +5971,10 @@ class Juego:
                 g["cinta"] = True
                 self.guardar()
                 self.cartel = ["¡CINTA ENCONTRADA!", "se ha desbloqueado la Cara B", 170]
+            elif tipo == "dorada_cogida":
+                self.cartel = ["¡FLOR DORADA!", "llévala hasta el final del capítulo sin caerte ni una vez", 150]
             elif tipo == "dorada_perdida":
-                self.cartel = ["Flor dorada perdida", "vuelves al principio del capítulo", 120]
-                self.dibujar_sala()
+                self.cartel = ["Flor dorada perdida", "para intentarlo otra vez, empieza el capítulo de cero (N en el mapa)", 150]
             elif tipo == "dialogo":
                 if self.desliza:                    # espera a que la cámara llegue a la sala nueva
                     self.desliza["dialogo"] = ev[1]
