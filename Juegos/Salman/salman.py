@@ -13,9 +13,10 @@ CONTROLES (jugador 1)                    (jugador 2, mismo teclado)
   O  puñetazo (mantén y suelta = puñetazo cargado)      .  puñetazo
   Mayús  correr (tras un rato, ¡carrera a tope!)        ,  correr
   El puñetazo va hacia donde apuntas: A/D = a un lado (también hacia atrás), W = hacia arriba,
-  S = barrido a ras de suelo (en el aire, golpe en picado).
-  Corriendo + O (en el suelo) = VUELTA: giras golpeando a los dos lados y rompes lo duro
-  S corriendo = deslizarse; en el aire = golpe en picado.   Salto contra una pared = salto de pared.
+  S + O quieto = patada baja.   En el aire el golpe es una patada.
+  Corriendo + O (en el suelo) = VUELTA: giras golpeando a los dos lados, con impulso
+  A/D y luego S = barrido (te tiras al suelo).  S en el aire = te tiras de cabeza.  S + O en el aire = picado.
+  Salto contra una pared = salto de pared.   Mayús quieto = preparado.   W / S quieto = mirar arriba / abajo.
   P = Murfy (la mosca amiga: pendiente de hacer).   Esc = pausa.
   Las teclas se pueden cambiar en "Controles" (menú del título).
 
@@ -47,10 +48,10 @@ ANDAR = 3.3
 CORRER = 5.5
 CORRER_TOPE = 7.0            # tras correr un rato seguido, carrera a tope
 RACHA_TOPE = 50              # pasos corriendo para llegar al tope
-LANCE_V = 8.6                # velocidad del ataque en carrera
-DUR_GOLPE = {1: 12, 2: 20, 3: 24, 4: 14, 5: 14}          # 1 normal, 2 cargado, 3 vuelta (corriendo), 4 hacia arriba, 5 barrido
-CD_GOLPE = {1: 14, 2: 26, 3: 32, 4: 18, 5: 18}
-ALC_GOLPE = {1: 44, 2: 150, 3: 74}
+LANCE_V = 9.6                # impulso de la vuelta (ataque corriendo)
+DUR_GOLPE = {1: 12, 2: 18, 3: 16, 4: 14, 5: 14}          # 1 normal, 2 cargado, 3 vuelta (corriendo), 4 hacia arriba, 5 barrido
+CD_GOLPE = {1: 14, 2: 24, 3: 26, 4: 18, 5: 18}
+ALC_GOLPE = {1: 36, 2: 64, 3: 74}
 ACEL_SUELO = 0.6
 ACEL_FRENO = 1.1             # al cambiar de sentido en el suelo frena más rápido
 ACEL_AIRE = 0.38
@@ -765,6 +766,8 @@ class Jugador:
         self.muertes = 0
         self.anim = 0
         self.prev = frozenset()
+        self.listo = False
+        self.buceo = False              # en el aire con abajo: se tira de cabeza hacia el suelo              # Mayús sin dirección: preparado para salir corriendo
 
     def rect(self):
         return (self.x, self.y, self.w, self.h)
@@ -1155,13 +1158,14 @@ class Mundo:
             j.vx *= 0.965
             if j.desliz == 0:
                 self.levantar(j)
-        elif "abajo" in nuevo and j.suelo and abs(j.vx) > 2.4 and j.lance == 0:
-            tope = j.racha >= RACHA_TOPE
-            j.desliz = 32 if tope else 26
-            j.vx = j.dir * (8.6 if tope else 7.2)
-            j.y += 14
-            j.h = 20
-            self.efecto("polvo", j.x + j.w / 2, j.y + j.h, -j.dir, -0.5, 18, "#e8dcc0", 6)
+        elif "abajo" in nuevo and j.suelo and abs(j.vx) > 1.0 and j.lance == 0 and "ataque" not in ent:
+            tope = j.racha >= RACHA_TOPE                 # andando o corriendo + abajo: se tira al suelo
+            if tope:
+                self.empezar_desliz(j, 8.6, 32)
+            elif abs(j.vx) > ANDAR + 0.4:
+                self.empezar_desliz(j, 7.2, 26)
+            else:
+                self.empezar_desliz(j, 6.0, 22)
         # movimiento lateral
         if correr and eje != 0 and j.suelo and abs(j.vx) >= CORRER - 0.2 and j.desliz == 0:
             j.racha += 1
@@ -1170,17 +1174,23 @@ class Mundo:
         vmax = self.auto or (CORRER_TOPE if correr and j.racha >= RACHA_TOPE else (CORRER if correr else ANDAR))
         if j.racha == RACHA_TOPE and j.suelo:
             self.efecto_chispas(j.x + j.w / 2, j.y + j.h, "#ffffff", 6)
+        j.listo = correr and eje == 0 and j.suelo and abs(j.vx) < 0.5 and j.golpe == 0 and j.desliz == 0
+        if j.listo and self.t % 9 == 0:                   # escarba el suelo, impaciente
+            self.efecto("polvo", j.x + j.w / 2 - j.dir * 10, j.y + j.h - 2, -j.dir * 1.2, -0.4, 14, "#e8dcc0", 4)
         if j.racha >= RACHA_TOPE and j.suelo and self.t % 4 == 0:
             self.efecto("polvo", j.x + j.w / 2 - j.dir * 8, j.y + j.h - 2, -j.dir * 1.5, -0.2, 14, "#f4ecd4", 5)
         if j.planeo:
             vmax *= 1.12
+        if j.lance > 0 and "abajo" in nuevo and j.suelo:     # abajo en plena vuelta: pasa a barrido
+            j.lance = j.golpe = 0
+            self.empezar_desliz(j, max(abs(j.vx), 7.8), 30)
         if j.lance > 0:                                  # vuelta: sigue avanzando un poco y va frenando
             j.lance -= 1
-            j.vx = j.dir * max(2.4, CORRER * (0.35 + 0.65 * j.lance / DUR_GOLPE[3]))
+            j.vx = j.dir * (CORRER + (LANCE_V - CORRER) * j.lance / DUR_GOLPE[3])     # impulso que se va gastando
             if self.t % 4 == 0:
                 self.efecto("polvo", j.x + j.w / 2 - j.dir * 8, j.y + j.h - 3, -j.dir * 1.2, -0.2, 12, "#ffffff", 5)
             if j.lance == 0:
-                j.vx = j.dir * ANDAR
+                j.vx = j.dir * (CORRER if correr else ANDAR)
         elif j.desliz == 0:
             if eje != 0:
                 j.dir = eje
@@ -1192,7 +1202,9 @@ class Mundo:
                 if j.bloqueo > 0:
                     acel *= 0.2
                 objetivo = eje * vmax
-                if j.vx < objetivo:
+                if not j.suelo and j.vx * eje > vmax:          # en el aire se conserva el impulso
+                    j.vx *= 0.993
+                elif j.vx < objetivo:
                     j.vx = min(objetivo, j.vx + acel)
                 else:
                     j.vx = max(objetivo, j.vx - acel)
@@ -1207,6 +1219,8 @@ class Mundo:
             if j.desliz > 0:
                 j.desliz = 0
                 self.levantar(j)
+            if j.lance > 0:                              # saltar en plena vuelta: conserva el impulso
+                j.lance = j.golpe = 0
             j.vy = -SALTO
             j.buf = j.coyote = 0
             j.suelo, j.resorte = False, False
@@ -1225,21 +1239,20 @@ class Mundo:
             j.heli = False
         if "salto" not in ent and j.vy < -4.2 and not j.resorte:
             j.vy = -4.2                         # soltar el salto = salto más corto
-        # golpe en picado
-        if "abajo" in nuevo and not j.suelo and not j.pic and j.pared == 0:
-            j.pic, j.planeo = True, False
-            j.vx = 0
+        # abajo en el aire (ya bajando): se tira de cabeza; al tocar el suelo sigue deslizándose
+        j.buceo = "abajo" in ent and not j.suelo and not j.pic and j.pared == 0 and j.vy > 0 and j.golpe == 0
         # gravedad y planeo
         j.planeo = False
         if j.pic:
             j.vy = 14.0
+        elif j.buceo:
+            j.vy = min(CAIDA_MAX + 1.5, j.vy + GRAV * 1.3)        # cae solo un poco más rápido
         elif not j.suelo and j.vy > 0 and j.heli and "salto" in ent and j.pared == 0 and j.bloqueo == 0:
             j.planeo = True
             tope = PLANEO_V
             j.vy = max(tope, j.vy - 1.2) if j.vy > tope else min(tope, j.vy + GRAV * 0.3)
         else:
-            g = GRAV * (0.62 if abs(j.vy) < 1.3 and "salto" in ent else 1.0)   # un instante flotando arriba
-            j.vy = min(CAIDA_MAX, j.vy + g)
+            j.vy = min(CAIDA_MAX, j.vy + GRAV)          # física normal: arriba no se queda flotando
             if j.pared != 0 and j.vy > PARED_V:
                 j.vy = PARED_V
         # puñetazo (pulsar) y puñetazo cargado (mantener y soltar)
@@ -1263,6 +1276,7 @@ class Mundo:
         elif "ataque" in nuevo and j.cd == 0 and not j.pic:
             self.golpear(j, 1)
             j.carga = 1
+            j.buceo = False
             if j.desliz == 0 and j.suelo and abs(j.vx) < 1.0:
                 j.vx = j.dir * 1.6                       # pequeño paso al pegar
         elif "ataque" in ent and j.carga > 0:
@@ -1270,6 +1284,9 @@ class Mundo:
         if "ataque" not in ent and j.carga > 0:
             if j.carga >= 45 and not j.pic:
                 self.golpear(j, 2)
+                if j.suelo and j.desliz == 0:
+                    j.vx = j.dir * 3.2                   # el golpe fuerte te echa un poco hacia delante
+                self.temblor = max(self.temblor, 5)
             j.carga = 0
         if j.golpe > 0:
             self.golpe_activo(j)
@@ -1277,6 +1294,9 @@ class Mundo:
         suelo_antes = j.suelo
         self.mover_x(j, j.vx)
         self.mover_y(j)
+        if j.suelo and not suelo_antes and j.buceo and not j.pic:
+            j.buceo = False                              # cae de cabeza: sigue deslizándose (y más rápido)
+            self.empezar_desliz(j, max(abs(j.vx) + 1.5, 7.8), 30)
         if j.suelo and not suelo_antes:
             j.resorte = False
             self.efecto("polvo", j.x + j.w / 2, j.y + j.h, 0.8, -0.3, 14, "#e8dcc0", 5)
@@ -1293,6 +1313,15 @@ class Mundo:
         elif j.y > self.nivel.h * T + 90:
             j.x, j.y = self.nivel.inicio
             j.vx = j.vy = 0
+
+    def empezar_desliz(self, j, vel, dur):
+        """Se tira al suelo con la panza y sale disparado hacia donde mira."""
+        j.desliz = dur
+        j.vx = j.dir * vel
+        if j.h == 34:
+            j.y += 14
+            j.h = 20
+        self.efecto("polvo", j.x + j.w / 2, j.y + j.h, -j.dir, -0.5, 18, "#e8dcc0", 6)
 
     def levantar(self, j):
         """Vuelve a ponerse de pie tras deslizarse (si hay sitio)."""
@@ -1629,7 +1658,7 @@ class Mundo:
         for rs in self.resortes:
             zona = (rs[0] * T, rs[1] * T + 16, T, 16)
             if choca(r, zona) and j.vy >= 0:
-                j.vy = -rs[3]
+                j.vy = -rs[3] * (1.4 if j.pic else 1.0)        # con un golpe en picado rebota mucho más
                 j.resorte, j.pic, j.suelo = True, False, False
                 rs[2] = 14
                 self.efecto_chispas(rs[0] * T + 16, rs[1] * T + 16, "#ffb347", 6)
@@ -1823,22 +1852,23 @@ class Rig:
 
 
 def pose_vuelta(prog):
-    """Vuelta de 360 grados (dos giros) sobre sí mismo, de lado, con los brazos abiertos a la altura normal.
+    """Vuelta de 360 grados sobre sí mismo, de lado, con los brazos abiertos a la altura normal.
     El cuerpo se ve de lado, luego de frente, luego de espaldas...: sx = cos(ángulo) (negativo = da la vuelta)."""
-    a = prog * 6.2832 * 2.0
+    a = prog * 6.2832
     cs, sn = math.cos(a), math.sin(a)
     sx = math.copysign(max(0.5, abs(cs)), cs)
     largo = 10.0 * max(0.55, abs(sn)) / abs(sx)           # los brazos se ven largos de frente y cortos de lado,
                                                           # pero en pantalla nunca más largos que un brazo normal
     return dict(lean=0.0, sx=sx, bob=1.0 + abs(sn) * 0.8, pies=[(2.4, 0.8), (-2.4, 0.8)],
-                brazo=(1.57, -1.57), largo=largo, giro=a)
+                brazo=(1.57, -1.57), largo=largo)
 
 
 def pose(j, t, forzar=None, quien=""):
     """Postura del cuerpo según lo que hace el jugador. Ángulos: 0 = hacia abajo, + = hacia delante.
     'pies' son los dos pies (delante, detrás) como (u, v)."""
     d = dict(est="quieto", lean=0.0, rot=0.0, bob=0.0, sx=1.0, sy=1.0, ojos="normal", puno=None, carga=0,
-             pies=[(2.8, 0.0), (-2.8, 0.0)], brazo=(-0.2, 0.2), ritmo=0.0, mano=None, patada=0.0, giro=None)
+             pies=[(2.8, 0.0), (-2.8, 0.0)], brazo=(-0.2, 0.2), ritmo=0.0, mano=None, patada=0.0, giro=None, veloz=0.0,
+             aire=None, rafaga=0.0, hipu=0.0)
     vx = abs(j.vx) if j else 0.0
     est = forzar
     if est is None:
@@ -1852,6 +1882,8 @@ def pose(j, t, forzar=None, quien=""):
                 est = "deslizar"
             elif j.golpe > 0:
                 est = "golpe"
+            elif getattr(j, "buceo", False):
+                est = "buceo"
             elif j.planeo:
                 est = "planeo"
             elif j.pared and not j.suelo:
@@ -1860,27 +1892,52 @@ def pose(j, t, forzar=None, quien=""):
                 est = "sube" if j.vy < -0.5 else "cae"
             elif vx > 0.8:
                 est = "corre"
+            elif getattr(j, "listo", False):
+                est = "listo"
+            elif "arriba" in j.prev:
+                est = "mira_arriba"
+            elif "abajo" in j.prev:
+                est = "mira_abajo"
     d["est"] = est
     ph = t * (0.28 + vx * 0.045)
     d["ritmo"] = ph
     resp = math.sin(t * 0.08)
     if est == "quieto":
         d.update(bob=resp * 0.8, brazo=(-0.2 + resp * 0.06, 0.2 - resp * 0.06))
-    elif est == "corre":
+    elif est == "mira_arriba":                             # echa el cuerpo atrás y mira al cielo
+        d.update(rot=-0.38, piv=0.0, brazo=(-0.7, 0.5), sy=1.03, pies=[(4.0, 0.0), (-2.0, 0.0)])
+    elif est == "mira_abajo":                              # se agacha y mira al suelo
+        d.update(rot=0.5, piv=0.0, bob=-4.0, sy=0.9, brazo=(0.5, 0.8), pies=[(4.0, 0.0), (-4.5, 0.0)])
+    elif est == "buceo":                                   # se tira de cabeza hacia el suelo
+        d.update(rot=0.95, brazo=(2.9, 2.6), pies=[(1.2, 1.0), (-1.2, 2.2)])
+    elif est == "listo":                                   # Mayús sin dirección: agachado, a punto de salir
+        pata = max(0.0, math.sin(t * 0.45))
+        d.update(lean=0.5, bob=-3.0 + resp * 0.4, brazo=(-1.5, 1.0), sy=0.96,
+                 pies=[(7.0, pata * 2.5), (-7.0 - pata * 2.0, 0.0)])
+    elif est == "corre" and (j is None or vx <= ANDAR + 0.4):     # andar
         s1, c1 = math.sin(ph), math.cos(ph)
-        d.update(lean=0.24, bob=abs(s1) * 1.6, brazo=(-s1 * 0.95, s1 * 0.95),
-                 pies=[(s1 * 7.0, max(0.0, c1) * 4.0), (-s1 * 7.0, max(0.0, -c1) * 4.0)])
+        d.update(lean=0.1, bob=abs(s1) * 1.0, brazo=(-s1 * 0.6, s1 * 0.6),
+                 pies=[(s1 * 5.5, max(0.0, c1) * 3.0), (-s1 * 5.5, max(0.0, -c1) * 3.0)])
+    elif est == "corre":                                   # correr: zancadas largas, rodillas altas, brazos a tope
+        s1, c1 = math.sin(ph), math.cos(ph)
+        tope = j.racha >= RACHA_TOPE
+        d.update(lean=0.5 if tope else 0.36, bob=abs(s1) * 2.6, sy=1.0 - abs(c1) * 0.04,
+                 brazo=((-1.9, -1.6) if tope else (-s1 * 1.5, s1 * 1.5)),
+                 pies=[(s1 * 9.5, max(0.0, c1) * 6.5), (-s1 * 9.5, max(0.0, -c1) * 6.5)], veloz=1.0 if tope else 0.5)
     elif est == "sube":
         d.update(lean=0.1, sy=1.06, sx=0.95, brazo=(2.3, 2.0), pies=[(5.0, 6.0), (-3.0, 4.0)])
     elif est == "cae":
         d.update(brazo=(1.4, -1.2), pies=[(4.0, 0.5), (-4.0, 1.5)])
-    elif est == "planeo":
-        sw = math.sin(t * 0.1)
-        d.update(bob=math.sin(t * 0.12) * 0.7, brazo=(2.8, 2.8), pies=[(1.6 + sw, 1.0), (-1.6 + sw, 2.4)])
+    elif est == "planeo":                                  # se balancea como colgado, con las piernas sueltas
+        sw = math.sin(t * 0.09)
+        pd = math.sin(t * 0.22)
+        d.update(rot=sw * 0.14, bob=1.5 + math.sin(t * 0.18) * 1.0, brazo=(2.75 + sw * 0.15, 2.75 - sw * 0.15),
+                 pies=[(1.5 + pd * 3.0, 1.0 + max(0.0, pd) * 2.5), (-1.5 - pd * 3.0, 1.0 + max(0.0, -pd) * 2.5)],
+                 aire=t)
     elif est == "golpe":
         d.update(lean=0.28, brazo=(-1.0, 1.57), pies=[(6.0, 0.0), (-5.0, 0.0)])
-    elif est == "deslizar":
-        d.update(lean=-0.9, bob=-5.0, brazo=(-1.3, -0.6), pies=[(12.0, 1.5), (8.0, 0.3)])
+    elif est == "deslizar":                                # panza al suelo, de cabeza y con los brazos delante
+        d.update(rot=1.25, piv=6.0, brazo=(3.0, 2.7), pies=[(1.5, 0.5), (-1.5, 1.5)])
     elif est == "pared":
         d.update(brazo=(2.7, 2.5), pies=[(3.0, 1.0), (1.5, 4.0)])
     elif est == "picado":
@@ -1897,12 +1954,10 @@ def pose(j, t, forzar=None, quien=""):
     if est == "golpe" and j is not None and j.golpe_tipo == 3:
         prog = (DUR_GOLPE[3] - j.golpe) / float(DUR_GOLPE[3])
         d.update(pose_vuelta(prog))
-    if est == "corre" and j is not None and j.racha >= RACHA_TOPE:
-        d.update(lean=0.36, bob=d["bob"] + 0.5)
     if est == "golpe" and j is not None and j.golpe > 0 and j.golpe_tipo in (1, 2) and not j.suelo:
         total = DUR_GOLPE[j.golpe_tipo]                     # en el aire: patada
         k = min(1.0, (total - j.golpe) / 4.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
-        d.update(lean=-0.3 * k, brazo=(-0.9, 1.9), pies=[(3.0 + 12.0 * k, 3.0 + 5.0 * k), (-3.5, 5.0)],
+        d.update(lean=-0.38 * k, hipu=3.5 * k, brazo=(-0.9, 1.9), pies=[(3.0 + 17.0 * k, 3.0 + 5.0 * k), (-3.5, 5.0)],
                  patada=max(0.2, k) * (1.4 if j.golpe_tipo == 2 else 1.0))
     elif est == "golpe":
         if j is not None and j.golpe > 0 and j.golpe_tipo in (3, 4, 5):
@@ -1910,10 +1965,14 @@ def pose(j, t, forzar=None, quien=""):
         elif j is not None and j.golpe > 0:
             zona = j.rect_golpe()
             total = DUR_GOLPE.get(j.golpe_tipo, 20)
-            prog = min(1.0, (total - j.golpe) / 5.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
-            d["puno"] = (8.0 + zona[2] * max(0.25, prog), j.golpe_tipo)
+            prog = min(1.0, (total - j.golpe) / 4.0) if j.golpe > total / 2 else j.golpe / (total / 2.0)
+            fuerte = j.golpe_tipo == 2
+            d["puno"] = (3.0 + (12.5 if fuerte else 9.0) * max(0.2, prog), j.golpe_tipo)   # brazo estirado
+            d.update(lean=(0.5 if fuerte else 0.38) * prog, pies=[(6.0 + (4.0 if fuerte else 2.0) * prog, 0.0), (-7.0, 0.0)])
+            if fuerte and prog > 0.6:
+                d["rafaga"] = prog                                           # estrella de impacto en el puño
         else:
-            d["puno"] = (24.0, 1)
+            d["puno"] = (11.0, 1)
     if j is not None and j.carga > 14 and est in ("quieto", "corre", "cae", "sube"):
         d["brazo"] = (d["brazo"][0], -1.35)
         d["carga"] = j.carga
@@ -1923,7 +1982,8 @@ def pose(j, t, forzar=None, quien=""):
         d["rot"] = prog * 6.2832                              # voltereta
         d.update(sy=1.0, sx=1.0, pies=[(4.0, 7.0), (-1.0, 7.5)], brazo=(2.0, 1.6))
     elif quien == "salman" and est == "planeo":
-        d["brazo"] = (-2.3, 2.3)                              # abre las membranas
+        ala = math.sin(t * 0.25) * 0.25
+        d["brazo"] = (-2.3 + ala, 2.3 - ala)                  # abre las membranas y las agita
     elif quien == "nubi":
         if est == "sube":
             d.update(sx=0.86, sy=1.2)
@@ -1947,7 +2007,7 @@ def anclas(po):
     """Puntos del esqueleto: cadera, hombro, cuello, cabeza, pies y manos (delantera, trasera)."""
     lean = po["lean"]
     sl, cl = math.sin(lean), math.cos(lean)
-    hip = (0.0, 11.0 + po["bob"])
+    hip = (po.get("hipu", 0.0), 11.0 + po["bob"])
     hom = (hip[0] + sl * 7.5, hip[1] + cl * 7.5)
     cue = (hip[0] + sl * 9.5, hip[1] + cl * 9.5)
     cab = (hip[0] + sl * 15.5, hip[1] + cl * 15.5)
@@ -2280,24 +2340,34 @@ def dib_fresa(r, po, t, j, pj):
 SKINS = dict(salamandra=dib_salman, gata=dib_pimienta, nube=dib_nubi, robot=dib_bolt, fresa=dib_fresa)
 
 
-def estela_giro(c, r, po, escala, delante):
-    """Un aro blanco a la altura de los brazos: la mitad de atrás se dibuja antes que el cuerpo."""
-    hom = anclas(po)[1]
-    cx, cy = r.cx, r.p(0, hom[1])[1]
-    rx, ry = 17 * r.s, 4.5 * r.s
-    ini = 180 if delante else 0
-    c.create_arc(cx - rx, cy - ry, cx + rx, cy + ry, start=ini, extent=180, style="arc", outline="#ffffff",
-                 width=max(2, int(2 * escala)), tags="din")
-
-
 def dibujar_personaje(c, pj, cx, pies, dir, j, t, escala=1.0, forzar=None):
     po = pose(j, t, forzar, pj["id"])
-    r = Rig(c, cx, pies, dir, escala, po["sx"], po["sy"], po["rot"])
-    if po["giro"] is not None:                               # estela de la vuelta (detrás)
-        estela_giro(c, r, po, escala, False)
+    r = Rig(c, cx, pies, dir, escala, po["sx"], po["sy"], po["rot"], po.get("piv", 17.0))
     SKINS[pj["forma"]](r, po, t, j, pj)
-    if po["giro"] is not None:
-        estela_giro(c, r, po, escala, True)
+    if po["veloz"]:                                          # rayas de velocidad al correr
+        for k, dv in enumerate((8.0, 16.0, 24.0)):
+            if po["veloz"] < 1.0 and k != 1:
+                continue
+            lg = (10 + 6 * ((t // 3 + k) % 2)) * po["veloz"]
+            x0, y0 = r.p(-10 - k * 2, dv)
+            x1, y1 = r.p(-10 - k * 2 - lg, dv)
+            c.create_line(x0, y0, x1, y1, fill="#ffffff", width=max(1, 2 * escala), tags="din")
+    if po["aire"] is not None:                               # corrientes de aire bajo los pies al planear
+        for k in range(3):
+            v0 = -3 - ((po["aire"] * 0.8 + k * 5) % 15)
+            u0 = -5 + k * 5
+            x0, y0 = r.p(u0, v0)
+            x1, y1 = r.p(u0 + 1.5, v0 + 4)
+            c.create_line(x0, y0, x1, y1, fill="#ffffff", width=max(1, 2 * escala), tags="din")
+    if po["rafaga"] > 0:                                     # golpe fuerte: estrella de impacto delante del puño
+        mu, mv = anclas(po)[5][0]
+        x, y = r.p(mu + 6, mv)
+        pts = []
+        for k in range(16):
+            a = k * 0.3927 + 0.2
+            rad = (12 if k % 2 == 0 else 5) * escala * po["rafaga"]
+            pts += [x + math.cos(a) * rad, y + math.sin(a) * rad]
+        c.create_polygon(*pts, fill="#fff3a0", outline="#ff9f1c", width=2, tags="din")
     if po["patada"]:                                         # rayas de velocidad detrás del pie
         pu, pv = po["pies"][0]
         for dv in (-3.5, 3.5):
@@ -3305,6 +3375,12 @@ def g_correr(t, m, e):
     return {"der", "correr"}
 
 
+def g_listo(t, m, e):
+    if t < 90:
+        return {"correr"}                       # Mayús sin dirección: preparado
+    return {"correr", "der"} if t < 125 else set()
+
+
 def g_saltar(t, m, e):
     return {"salto"} if (10 <= t < 40 or 80 <= t < 84) else set()
 
@@ -3391,7 +3467,26 @@ def g_picado(t, m, e):
     if j.suelo and not e.get("cayo"):
         return {"der"}
     e["cayo"] = True
-    return {"abajo"} if (not j.suelo and e["aire"] >= 10) else set()
+    return {"abajo", "ataque"} if (not j.suelo and e["aire"] in (10, 11)) else set()
+
+
+def g_buceo(t, m, e):
+    j = m.jugadores[0]
+    if t < 15:
+        return set()
+    if t < 30:
+        return {"der", "salto"}
+    if not j.suelo and j.vy > 0:
+        return {"der", "abajo"}                 # ya bajando: se tira de cabeza
+    return {"abajo"} if j.desliz > 0 else set()
+
+
+def g_mirar(t, m, e):
+    if 20 <= t < 90:
+        return {"arriba"}
+    if 110 <= t < 180:
+        return {"abajo"}
+    return set()
 
 
 def g_atras(t, m, e):
@@ -3421,9 +3516,15 @@ MOVIMIENTOS = [
          guion=g_correr,
          desc=["Mantén correr y una dirección. Si sigues corriendo un rato llegas a la CARRERA A TOPE:",
                "más rápido, con polvo detrás. Frenas al soltar o al girar en seco (derrape)."]),
+    dict(nombre="Preparado para correr", teclas=lambda K: f"{K('correr')}  sin dirección", ciclo=150, cosas=[],
+         inicio=(4, 23), guion=g_listo,
+         desc=["Mantén correr sin moverte: te agachas y escarbas el suelo, listo para salir disparado."]),
+    dict(nombre="Mirar arriba y abajo", teclas=lambda K: f"{K('arriba')}  o  {K('abajo')}  quieto", ciclo=200, cosas=[],
+         inicio=(4, 23), guion=g_mirar,
+         desc=["Quieto, mantén arriba para mirar al cielo o abajo para agacharte y mirar al suelo."]),
     dict(nombre="Saltar", teclas=lambda K: f"{K('salto')}", ciclo=150, cosas=[], inicio=(14, 23), guion=g_saltar,
          desc=["Mantén saltar para ir alto; suéltalo antes para dar un saltito bajo.",
-               "Arriba del todo flotas un instante. Aún puedes saltar un momento después de salirte de un borde."]),
+               "Sube y baja como un salto normal. Aún puedes saltar un momento después de salirte de un borde."]),
     dict(nombre="Planear", teclas=lambda K: f"{K('salto')} para saltar, y {K('salto')} otra vez en el aire (mantener)", ciclo=220,
          cosas=rect_(1, 8, 20, 23), inicio=(3, 19), guion=g_planear,
          desc=["Cuando estés en el aire, vuelve a pulsar saltar y mantenlo: caes despacito y avanzas más.",
@@ -3439,30 +3540,35 @@ MOVIMIENTOS = [
          guion=g_patada,
          desc=["En el aire el golpe es una patada. Hace lo mismo que el puñetazo (y cargada, lo mismo que el cargado)."]),
     dict(nombre="Puñetazo cargado", teclas=lambda K: f"mantén {K('ataque')} y suelta", ciclo=140,
-         cosas=rect_(8, 8, 22, 23, "X"), inicio=(3, 23), guion=g_cargado,
-         desc=["Mantén el botón: el puño brilla en amarillo cuando está listo. Al soltar llega mucho más lejos,",
-               "rompe los bloques de HIERRO y destruye bolas enemigas."]),
+         cosas=rect_(7, 7, 22, 23, "X"), inicio=(4, 23), guion=g_cargado,
+         desc=["Mantén el botón: el puño brilla en amarillo cuando está listo. Al soltar das un golpe fuerte que",
+               "llega un poco más lejos, rompe los bloques de HIERRO y destruye bolas enemigas."]),
     dict(nombre="Vuelta (ataque corriendo)", teclas=lambda K: f"{K('correr')} + dirección y {K('ataque')}  (solo en el suelo)",
          ciclo=130, cosas=rect_(15, 15, 22, 23, "X"), inicio=(2, 23), guion=g_vuelta,
-         desc=["Corriendo, pulsa el golpe: giras de lado con los brazos abiertos y golpeas a los DOS lados.",
-               "Rompe bloques de hierro. No se puede hacer en el aire."]),
+         desc=["Corriendo, pulsa el golpe: vuelta con los brazos abiertos e impulso. Golpea a los DOS lados.",
+               "Si saltas durante la vuelta, conservas el impulso. Si pulsas abajo, pasas a barrido."]),
     dict(nombre="Puñetazo hacia arriba", teclas=lambda K: f"{K('arriba')}  +  {K('ataque')}", ciclo=100,
          cosas=[(3, 21, "x"), (4, 21, "x")], inicio=(4, 23), guion=g_arriba,
          desc=["Golpea lo que tengas encima de la cabeza: cajas, bichos voladores..."]),
-    dict(nombre="Barrido", teclas=lambda K: f"{K('abajo')}  +  {K('ataque')}  (en el suelo)", ciclo=100,
+    dict(nombre="Patada baja", teclas=lambda K: f"{K('abajo')}  +  {K('ataque')}  (quieto, en el suelo)", ciclo=100,
          cosas=[(5, 23, "x")], inicio=(3, 23), guion=g_barrido,
          desc=["Golpe a ras de suelo hacia los dos lados. Sirve para cajas bajas y bichos pequeños."]),
-    dict(nombre="Deslizarse", teclas=lambda K: f"{K('correr')} + dirección, y {K('abajo')}", ciclo=130,
+    dict(nombre="Barrido (tirarse al suelo)", teclas=lambda K: f"{K('izq')} / {K('der')} y luego {K('abajo')}", ciclo=130,
          cosas=rect_(13, 16, 20, 22), inicio=(2, 23), guion=g_deslizar,
-         desc=["Corriendo, pulsa abajo: te deslizas por huecos muy bajos. También rompe cajas y vence enemigos.",
-               "Si vas a tope, el deslizamiento es más largo y más rápido."]),
-    dict(nombre="Golpe en picado", teclas=lambda K: f"{K('abajo')}  en el aire", ciclo=150,
+         desc=["Moviéndote, pulsa abajo: te lanzas con la panza al suelo. Pasas por huecos bajos y rompes cajas.",
+               "Andando es corto, corriendo más largo y a tope todavía más."]),
+    dict(nombre="Tirarse en el aire", teclas=lambda K: f"{K('abajo')}  en el aire, ya bajando", ciclo=130, cosas=[],
+         inicio=(3, 23), guion=g_buceo,
+         desc=["Te tiras de cabeza y caes un poco más rápido. Al tocar el suelo sigues deslizándote, más rápido",
+               "que un barrido normal."]),
+    dict(nombre="Golpe en picado", teclas=lambda K: f"{K('abajo')}  +  {K('ataque')}  en el aire", ciclo=150,
          cosas=rect_(1, 6, 20, 23) + [(8, 23, "X"), (9, 23, "X")], inicio=(4, 19), guion=g_picado,
          desc=["Te lanzas hacia abajo como una roca. Al aterrizar suelta una onda que rompe cajas y hierro",
                "y golpea a los enemigos de alrededor. También abre el suelo de salas secretas."]),
     dict(nombre="Puñetazo hacia atrás", teclas=lambda K: f"dirección contraria + {K('ataque')}", ciclo=100,
          cosas=[(3, 23, "x")], inicio=(4, 23), guion=g_atras,
-         desc=["Pulsa el golpe a la vez que la dirección contraria a la que miras: te giras y pegas por detrás."]),
+         desc=["Es el mismo golpe que hacia delante: pulsa la dirección contraria y el golpe, te giras y pegas.",
+               "En el aire, igual pero con la patada."]),
     dict(nombre="Pisar enemigos", teclas=lambda K: f"{K('salto')}  encima del enemigo", ciclo=200,
          cosas=[(14, 23, "e")], inicio=(4, 23), guion=g_rebote,
          desc=["Salta sobre un bicho para aplastarlo: rebotas hacia arriba. (El erizo y las sierras NO se pisan.)"]),
@@ -3486,12 +3592,13 @@ OBJETOS = [
                "El Rey, tras una pared de cajas (rómpela). La Reina, bajo el suelo (golpe en picado)."],
          uso="Rompe su jaula con un puñetazo"),
     dict(nombre="Resorte", estado="ok", cosas=[(14, 23, "b")],
-         desc=["Te lanza hacia arriba."], uso="Salta o cae encima"),
+         desc=["Te lanza hacia arriba. Si caes encima con un golpe en picado, te lanza mucho más alto."],
+         uso="Salta o cae encima"),
     dict(nombre="Trampolín grande", estado="ok", cosas=[(14, 23, "B")],
          desc=["Como el resorte, pero te lanza muchísimo más alto: sirve para llegar a pisos de arriba."], uso="Salta o cae encima"),
     dict(nombre="Caja de madera", estado="ok", cosas=[(12, 22, "x"), (12, 23, "x"), (13, 23, "x")],
          desc=["Tapa pasos y esconde cosas. Si rompes una, se rompen las pegadas."],
-         uso="Cualquier golpe, deslizarte o golpe en picado"),
+         uso="Cualquier golpe, el barrido o el golpe en picado"),
     dict(nombre="Bloque de hierro", estado="ok", cosas=[(12, 22, "X"), (12, 23, "X"), (13, 23, "X")],
          desc=["Más duro que la madera."], uso="Puñetazo cargado, vuelta o golpe en picado"),
     dict(nombre="Plataforma de paso", estado="ok", cosas=rect_(11, 17, 20, 20, "="),
@@ -4252,7 +4359,7 @@ class Juego:
         base = by1 - 26                                     # dónde están los pies cuando pisa el suelo
         pie_w = j.y + j.h
         lift = GUIA_SUELO * T - pie_w
-        pie_s = base - min(max(0.0, lift) * E, 120)
+        pie_s = base - min(max(0.0, lift) * E, 70)
         cx = (bx0 + bx1) / 2
         px = lambda wx: cx + (wx - d["camx"]) * E
         py = lambda wy: pie_s + (wy - pie_w) * E
@@ -4364,7 +4471,7 @@ class Juego:
         self.canvas.create_rectangle(0, 0, ANCHO, ALTO, fill=NEGRO, outline="", stipple="gray50", tags="din")
         self.vista.texto(ANCHO / 2, 170, "PAUSA", 40)
         self.vista.texto(ANCHO / 2, 392, f"{nombre_tecla(self.teclas_de(0, 'ataque')[0])} puñetazo (hacia donde apuntas, mantén = cargado)  ·  {nombre_tecla(self.teclas_de(0, 'correr')[0])} correr  ·  corriendo + puñetazo = ataque en carrera", 12, BLANCO, negrita=False)
-        self.vista.texto(ANCHO / 2, 414, "Saltar (mantén = planear)  ·  abajo corriendo = deslizar  ·  abajo en el aire = picado  ·  teclas en Controles", 12, BLANCO, negrita=False)
+        self.vista.texto(ANCHO / 2, 414, "Saltar (otra vez en el aire = planear)  ·  moviéndote + abajo = barrido  ·  abajo + golpe en el aire = picado", 12, BLANCO, negrita=False)
         for i, s in enumerate(items):
             self.vista.texto(ANCHO / 2, 240 + i * 40, ("▶ " if i == self.sel else "") + s, 20,
                              "#ffe36e" if i == self.sel else BLANCO)
