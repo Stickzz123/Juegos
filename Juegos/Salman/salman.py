@@ -659,12 +659,15 @@ def nivel_galeria():
 
 
 # la galería (en baldosas): dónde empieza y cuánto ocupa cada cuadro
-GALERIA_X0 = 12
+GALERIA_X0 = 28            # los capítulos empiezan aquí; antes hay dos cuadros de guía
+GUIA_X0 = 12
 GALERIA_PASO = 8
 
 
 def cuadro_x(cap_i, k):
     """Posición x (píxeles) del centro del cuadro k del capítulo cap_i."""
+    if cap_i < 0:                          # cuadros de la guía (k = 0 movimientos, 1 objetos)
+        return (GUIA_X0 + k * GALERIA_PASO + GALERIA_PASO // 2) * T
     n = cap_i * CUADROS_POR_CAP + k
     return (GALERIA_X0 + n * GALERIA_PASO + GALERIA_PASO // 2) * T
 
@@ -3124,6 +3127,30 @@ class Vista:
             r = 5 + pulso * 7
             c.create_oval(ANCHO / 2 - r, 66 - r, ANCHO / 2 + r, 66 + r, fill="#ff7eb6", outline=BLANCO, tags="din")
 
+    def escena(self, m, cap):
+        """Un escenario de demostración (para la guía): como el juego, pero sin marcador ni primer plano."""
+        c = self.c
+        self.limpiar()
+        c.oy = 0
+        self.fondo(cap["cielo"], cap["id"])
+        cam, camy = m.cam, m.camy
+        self.cy = camy
+        c.oy = min(camy * 0.08, 50)
+        self.parallax(cap, cam, m.t)
+        c.oy = camy
+        self.tiles(m.nivel, cap, cam)
+        self.objetos(m, cap, cam)
+        if m.jefe:
+            self.jefe(m.jefe, m.t, cam)
+        self.proyectiles(m, cam)
+        for j in m.jugadores:
+            self.personaje(j, cam, m.t)
+        self.efectos(m, cam)
+        fin = m.nivel.fin
+        if fin:
+            self.portal(fin[0] + 16 - cam, fin[1] + 40, m.t)
+        c.oy = 0
+
     def portal(self, x, y, t):
         c = self.c
         for i in range(4):
@@ -3163,6 +3190,25 @@ def pintura(vista, x0, y0, x1, y1, cap, k, bloqueada=False, t=0):
                           fill=BLANCO, outline=NEGRO, width=2, tags="din")
             c.create_oval(cx + s * 16 * u - 4 * u, cy - 3 * u, cx + s * 16 * u + 4 * u, cy + 7 * u, fill="#c62828",
                           outline="", tags="din")
+    elif k == 5:                                           # un puño con rayitas de velocidad
+        for i in (-1, 0, 1):
+            c.create_line(cx - 40 * u, cy + i * 12 * u, cx - 14 * u, cy + i * 12 * u, fill=BLANCO, width=max(2, int(3 * u)),
+                          tags="din")
+        c.create_oval(cx - 12 * u, cy - 14 * u, cx + 26 * u, cy + 14 * u, fill="#ffd9a8", outline=NEGRO, width=2, tags="din")
+        for i in range(3):
+            c.create_line(cx + 14 * u, cy - 8 * u + i * 8 * u, cx + 24 * u, cy - 8 * u + i * 8 * u, fill=NEGRO, width=2,
+                          tags="din")
+    elif k == 6:                                           # caja, resorte y estrella
+        c.create_rectangle(cx - 36 * u, cy + 2 * u, cx - 8 * u, cy + 30 * u, fill="#c58b4a", outline=NEGRO, width=2, tags="din")
+        c.create_line(cx - 36 * u, cy + 2 * u, cx - 8 * u, cy + 30 * u, fill=NEGRO, width=2, tags="din")
+        c.create_rectangle(cx + 4 * u, cy + 20 * u, cx + 24 * u, cy + 30 * u, fill="#d8d4e4", outline=NEGRO, width=2, tags="din")
+        c.create_rectangle(cx + 0 * u, cy + 12 * u, cx + 28 * u, cy + 20 * u, fill="#ff7a59", outline=NEGRO, width=2, tags="din")
+        pts = []
+        for p in range(10):
+            ang = -math.pi / 2 + p * math.pi / 5
+            rad = 16 * u if p % 2 == 0 else 7 * u
+            pts += [cx + 8 * u + math.cos(ang) * rad, cy - 14 * u + math.sin(ang) * rad]
+        c.create_polygon(*pts, fill="#ffd34d", outline=NEGRO, width=2, tags="din")
     elif k == 4:
         c.create_oval(cx - 14 * u, cy + 4 * u, cx + 6 * u, cy + 20 * u, fill=NEGRO, outline="", tags="din")
         c.create_line(cx + 5 * u, cy + 12 * u, cx + 5 * u, cy - 26 * u, fill=NEGRO, width=max(2, int(3 * u)), tags="din")
@@ -3174,6 +3220,253 @@ def pintura(vista, x0, y0, x1, y1, cap, k, bloqueada=False, t=0):
     if bloqueada:
         c.create_rectangle(x0, y0, x1, y1, fill="#14121f", outline="", stipple="gray50", tags="din")
 
+
+# ============================================================== LA GUÍA (dos cuadros de la galería)
+# Escenario de demostración: 30 x 30 baldosas; el suelo empieza en la fila 24 y la cámara mira la parte de abajo.
+GUIA_SUELO = 24
+GUIA_CAMY = GUIA_SUELO * T - 352.0
+
+
+def escenario(cosas=(), inicio=(4, 23)):
+    """Un escenario plano con paredes a los lados. 'cosas' = lista de (columna, fila, carácter del mapa)."""
+    g = [[" "] * 30 for _ in range(30)]
+    for r in range(GUIA_SUELO, 30):
+        g[r] = ["#"] * 30
+    for r in range(15, GUIA_SUELO):
+        g[r][0] = g[r][29] = "#"
+    for c, r, ch in cosas:
+        g[r][c] = ch
+    g[inicio[1]][inicio[0]] = "P"
+    return Nivel(["".join(f) for f in g])
+
+
+def rect_(c0, c1, r0, r1, ch="#"):
+    return [(c, r, ch) for c in range(c0, c1 + 1) for r in range(r0, r1 + 1)]
+
+
+# ---- guiones: qué teclas "pulsa" el personaje de demostración en cada momento: guion(t, mundo, estado)
+def _vivo(m, c, r):
+    return m.nivel.tile(c, r) != " "
+
+
+def g_andar(t, m, e):
+    return {"der"} if t < 75 else ({"izq"} if 85 <= t < 160 else set())
+
+
+def g_correr(t, m, e):
+    return {"der", "correr"}
+
+
+def g_saltar(t, m, e):
+    return {"salto"} if (10 <= t < 40 or 80 <= t < 84) else set()
+
+
+def g_planear(t, m, e):
+    if t < 20:
+        return set()
+    acc = {"der"}
+    if e["aire"] >= 9:
+        acc.add("salto")
+    return acc
+
+
+def g_pared(t, m, e):
+    j = m.jugadores[0]
+    if t < 10:
+        return set()
+    e.setdefault("lado", 1)
+    e.setdefault("cd", 0)
+    e["cd"] = max(0, e["cd"] - 1)
+    if j.suelo:
+        return {"salto", "der"}
+    acc = {"der"} if e["lado"] > 0 else {"izq"}
+    if j.pared != 0 and e["cd"] == 0:
+        e["lado"] = -e["lado"]
+        e["cd"] = 22                       # mantiene el salto mientras sube
+        acc = {"salto"} | ({"der"} if e["lado"] > 0 else {"izq"})
+    elif e["cd"] > 12:
+        acc.add("salto")
+    return acc
+
+
+def g_puno(t, m, e):
+    if t < 22:
+        return {"der"}
+    return {"ataque"} if t in (24, 25) else set()
+
+
+def g_cargado(t, m, e):
+    return {"ataque"} if 10 <= t < 66 else set()
+
+
+def g_vuelta(t, m, e):
+    j = m.jugadores[0]
+    acc = {"der", "correr"}
+    if not e.get("hecho") and 15 * T - (j.x + j.w) < 75 and abs(j.vx) > 4.5:
+        e["hecho"] = True
+        acc.add("ataque")
+    return acc
+
+
+def g_arriba(t, m, e):
+    return {"arriba", "ataque"} if 30 <= t < 32 else set()
+
+
+def g_barrido(t, m, e):
+    return {"abajo", "ataque"} if 30 <= t < 32 else set()
+
+
+def g_deslizar(t, m, e):
+    j = m.jugadores[0]
+    acc = {"der", "correr"}
+    if not e.get("hecho") and 13 * T - (j.x + j.w) < 34 and abs(j.vx) > 4:
+        e["hecho"] = True
+        acc.add("abajo")
+    return acc
+
+
+def g_picado(t, m, e):
+    if t < 20:
+        return set()
+    j = m.jugadores[0]
+    if j.suelo and not e.get("cayo"):
+        return {"der"}
+    e["cayo"] = True
+    return {"abajo"} if (not j.suelo and e["aire"] >= 10) else set()
+
+
+def g_atras(t, m, e):
+    return {"izq", "ataque"} if t == 25 else set()
+
+
+def g_rebote(t, m, e):
+    j = m.jugadores[0]
+    vivos = [b for b in m.enemigos if b.vivo]
+    if not vivos or not j.suelo:
+        return {"der"} if vivos else set()
+    dx = vivos[0].x - j.x
+    return {"salto", "der"} if dx < 100 else {"der"}
+
+
+def g_atravesar(t, m, e):
+    if t == 28 or t == 29:
+        return {"abajo"}
+    return {"abajo", "salto"} if t == 30 else set()
+
+
+# nombre, teclas(K), descripción (líneas), ciclo (pasos), cosas del escenario, inicio, guion
+MOVIMIENTOS = [
+    dict(nombre="Andar", teclas=lambda K: f"{K('izq')}  /  {K('der')}", ciclo=170, cosas=[], inicio=(4, 23), guion=g_andar,
+         desc=["Muévete a izquierda y derecha. El personaje mira hacia donde vas."]),
+    dict(nombre="Correr", teclas=lambda K: f"{K('correr')}  +  {K('izq')} / {K('der')}", ciclo=130, cosas=[], inicio=(2, 23),
+         guion=g_correr,
+         desc=["Mantén correr y una dirección. Si sigues corriendo un rato llegas a la CARRERA A TOPE:",
+               "más rápido, con polvo detrás. Frenas al soltar o al girar en seco (derrape)."]),
+    dict(nombre="Saltar", teclas=lambda K: f"{K('salto')}", ciclo=150, cosas=[], inicio=(14, 23), guion=g_saltar,
+         desc=["Mantén saltar para ir alto; suéltalo antes para dar un saltito bajo.",
+               "Arriba del todo flotas un instante. Aún puedes saltar un momento después de salirte de un borde."]),
+    dict(nombre="Planear", teclas=lambda K: f"{K('salto')} para saltar, y {K('salto')} otra vez en el aire (mantener)", ciclo=220,
+         cosas=rect_(1, 8, 20, 23), inicio=(3, 19), guion=g_planear,
+         desc=["Cuando estés en el aire, vuelve a pulsar saltar y mantenlo: caes despacito y avanzas más.",
+               "Si solo mantienes el salto desde el suelo NO planeas. Suelta el botón para dejar de planear."]),
+    dict(nombre="Salto de pared", teclas=lambda K: f"{K('salto')}  contra la pared (empujando hacia ella)", ciclo=260,
+         cosas=rect_(8, 8, 14, 23) + rect_(12, 12, 14, 23), inicio=(10, 23), guion=g_pared,
+         desc=["En el aire, pégate a una pared y pulsa saltar: sales rebotado hacia el otro lado.",
+               "Entre dos paredes puedes ir subiendo a saltos."]),
+    dict(nombre="Puñetazo", teclas=lambda K: f"{K('ataque')}", ciclo=120, cosas=[(8, 23, "x")], inicio=(4, 23), guion=g_puno,
+         desc=["Golpe rápido de corto alcance, también en el aire. Rompe cajas de madera y vence enemigos.",
+               "Da un pasito al pegar. Con la dirección eliges hacia dónde pegas."]),
+    dict(nombre="Puñetazo cargado", teclas=lambda K: f"mantén {K('ataque')} y suelta", ciclo=140,
+         cosas=rect_(8, 8, 22, 23, "X"), inicio=(3, 23), guion=g_cargado,
+         desc=["Mantén el botón: el puño brilla en amarillo cuando está listo. Al soltar llega mucho más lejos,",
+               "rompe los bloques de HIERRO y destruye bolas enemigas."]),
+    dict(nombre="Vuelta (ataque corriendo)", teclas=lambda K: f"{K('correr')} + dirección y {K('ataque')}  (solo en el suelo)",
+         ciclo=130, cosas=rect_(15, 15, 22, 23, "X"), inicio=(2, 23), guion=g_vuelta,
+         desc=["Corriendo, pulsa el golpe: giras de lado con los brazos abiertos y golpeas a los DOS lados.",
+               "Rompe bloques de hierro. No se puede hacer en el aire."]),
+    dict(nombre="Puñetazo hacia arriba", teclas=lambda K: f"{K('arriba')}  +  {K('ataque')}", ciclo=100,
+         cosas=[(3, 21, "x"), (4, 21, "x")], inicio=(4, 23), guion=g_arriba,
+         desc=["Golpea lo que tengas encima de la cabeza: cajas, bichos voladores..."]),
+    dict(nombre="Barrido", teclas=lambda K: f"{K('abajo')}  +  {K('ataque')}  (en el suelo)", ciclo=100,
+         cosas=[(5, 23, "x")], inicio=(3, 23), guion=g_barrido,
+         desc=["Golpe a ras de suelo hacia los dos lados. Sirve para cajas bajas y bichos pequeños."]),
+    dict(nombre="Deslizarse", teclas=lambda K: f"{K('correr')} + dirección, y {K('abajo')}", ciclo=130,
+         cosas=rect_(13, 16, 20, 22), inicio=(2, 23), guion=g_deslizar,
+         desc=["Corriendo, pulsa abajo: te deslizas por huecos muy bajos. También rompe cajas y vence enemigos.",
+               "Si vas a tope, el deslizamiento es más largo y más rápido."]),
+    dict(nombre="Golpe en picado", teclas=lambda K: f"{K('abajo')}  en el aire", ciclo=150,
+         cosas=rect_(1, 6, 20, 23) + [(8, 23, "X"), (9, 23, "X")], inicio=(4, 19), guion=g_picado,
+         desc=["Te lanzas hacia abajo como una roca. Al aterrizar suelta una onda que rompe cajas y hierro",
+               "y golpea a los enemigos de alrededor. También abre el suelo de salas secretas."]),
+    dict(nombre="Puñetazo hacia atrás", teclas=lambda K: f"dirección contraria + {K('ataque')}", ciclo=100,
+         cosas=[(3, 23, "x")], inicio=(4, 23), guion=g_atras,
+         desc=["Pulsa el golpe a la vez que la dirección contraria a la que miras: te giras y pegas por detrás."]),
+    dict(nombre="Pisar enemigos", teclas=lambda K: f"{K('salto')}  encima del enemigo", ciclo=200,
+         cosas=[(14, 23, "e")], inicio=(4, 23), guion=g_rebote,
+         desc=["Salta sobre un bicho para aplastarlo: rebotas hacia arriba. (El erizo y las sierras NO se pisan.)"]),
+    dict(nombre="Atravesar plataformas", teclas=lambda K: f"{K('abajo')}  +  {K('salto')}", ciclo=120,
+         cosas=rect_(2, 8, 20, 20, "="), inicio=(4, 19), guion=g_atravesar,
+         desc=["Las plataformas finas se atraviesan desde abajo. Para bajar de una: abajo + saltar."]),
+]
+
+# ---- objetos y cosas del mapa
+# nombre, estado ("ok" = ya está en el juego, "pronto" = aún no), descripción, cómo se usa, cosas del escenario
+OBJETOS = [
+    dict(nombre="Luces", estado="ok", cosas=[(c, 22, "o") for c in range(10, 17)] + [(c, 21, "o") for c in range(12, 15)],
+         desc=["Pasa por encima para cogerlas. Cuantas más cojas, más estrellas al terminar el nivel."], uso="Solo tócalas"),
+    dict(nombre="Gotita en jaula (diminuto)", estado="ok", cosas=[(14, 23, "G")],
+         desc=["Los diminutos están presos. En cada nivel hay 10: 8 normales, el Rey y la Reina."],
+         uso="Rompe la jaula con un puñetazo o pisándola"),
+    dict(nombre="Gotita suelta", estado="ok", cosas=[(14, 22, "g")],
+         desc=["Algunas gotitas andan sueltas, a veces en rincones difíciles."], uso="Solo tócala"),
+    dict(nombre="El Rey y la Reina", estado="ok", cosas=[(12, 23, "K"), (18, 23, "Q")],
+         desc=["Son los dos diminutos más especiales y están escondidos en salas secretas.",
+               "El Rey, tras una pared de cajas (rómpela). La Reina, bajo el suelo (golpe en picado)."],
+         uso="Rompe su jaula con un puñetazo"),
+    dict(nombre="Resorte", estado="ok", cosas=[(14, 23, "b")],
+         desc=["Te lanza hacia arriba."], uso="Salta o cae encima"),
+    dict(nombre="Trampolín grande", estado="ok", cosas=[(14, 23, "B")],
+         desc=["Como el resorte, pero te lanza muchísimo más alto: sirve para llegar a pisos de arriba."], uso="Salta o cae encima"),
+    dict(nombre="Caja de madera", estado="ok", cosas=[(12, 22, "x"), (12, 23, "x"), (13, 23, "x")],
+         desc=["Tapa pasos y esconde cosas. Si rompes una, se rompen las pegadas."],
+         uso="Cualquier golpe, deslizarte o golpe en picado"),
+    dict(nombre="Bloque de hierro", estado="ok", cosas=[(12, 22, "X"), (12, 23, "X"), (13, 23, "X")],
+         desc=["Más duro que la madera."], uso="Puñetazo cargado, vuelta o golpe en picado"),
+    dict(nombre="Plataforma de paso", estado="ok", cosas=rect_(11, 17, 20, 20, "="),
+         desc=["Se atraviesa desde abajo: saltas y quedas encima. Para bajar: abajo + saltar."], uso="Salta desde abajo"),
+    dict(nombre="Pinchos", estado="ok", cosas=[(12, 23, "^"), (13, 23, "^"), (14, 23, "^")],
+         desc=["Hacen daño. (En esta sala de prueba no te hacen nada.)"], uso="Salta por encima"),
+    dict(nombre="Punto de control", estado="ok", cosas=[(14, 23, "C")],
+         desc=["Al tocarlo, si te caes o pierdes, reapareces aquí con la vida llena."], uso="Pasa por delante"),
+    dict(nombre="Portal final", estado="ok", cosas=[(14, 23, "F")],
+         desc=["Llega hasta él para terminar el nivel."], uso="Entra en el portal"),
+    dict(nombre="Bicho morado", estado="ok", cosas=[(14, 23, "e"), (18, 23, "e")],
+         desc=["Camina de un lado a otro y da la vuelta al llegar a un borde o una pared."], uso="Píscalo saltando o dale un golpe"),
+    dict(nombre="Bicho volador", estado="ok", cosas=[(14, 21, "f"), (18, 20, "f")],
+         desc=["Vuela en vaivén. Cuidado al saltar cerca."], uso="Puñetazo (también hacia arriba)"),
+    dict(nombre="Erizo", estado="ok", cosas=[(14, 23, "h"), (19, 23, "h")],
+         desc=["Lleva pinchos: si lo pisas o te deslizas contra él, te hace daño."], uso="SOLO se vence a puñetazos"),
+    dict(nombre="Rana saltarina", estado="ok", cosas=[(16, 23, "j")],
+         desc=["Da saltos hacia ti."], uso="Puñetazo o pisotón"),
+    dict(nombre="Torreta", estado="ok", cosas=[(18, 23, "t")],
+         desc=["Dispara bolas hacia ti. Las bolas se pueden destruir con el puñetazo cargado."], uso="Esquiva, o llega y golpéala"),
+    dict(nombre="Sierras", estado="ok", cosas=[(14, 22, "z"), (21, 20, "Z")],
+         desc=["Van y vienen sin parar, de lado o de arriba abajo. No se pueden vencer."], uso="Cruza en el momento justo"),
+    dict(nombre="Jefes", estado="ok", cosas=[], jefe=True,
+         desc=["Cada capítulo termina con un jefe con sus propios ataques: Roble Gruñón, Escarabajo Dorado,",
+               "Yeti Nubarrón y Maestro Pincel. Aquí se turnan (en el juego no pueden hacerte daño)."],
+         uso="Pisarlos o golpearlos varias veces"),
+    dict(nombre="Murfy, la mosca amiga", estado="pronto", cosas=None, tecla="murfy",
+         desc=["Tu ayudante volador: te abrirá caminos y activará cosas del mapa que tú solo no puedes.",
+               "Ya tiene su tecla reservada, pero aún no hace nada. Sus niveles llegarán tras mejorar los mapas."],
+         uso="Se manejará con su tecla"),
+    dict(nombre="Jugar con un amigo online", estado="pronto", cosas=None,
+         desc=["El juego ya está preparado por dentro para una persona más por internet,",
+               "pero todavía solo se puede jugar dos en el mismo teclado (menú: Jugar con un amigo)."], uso=""),
+    dict(nombre="Ideas pendientes", estado="pronto", cosas=None,
+         desc=["Mapas mejores y más grandes (los de ahora todavía son malos), enemigos y objetos nuevos,",
+               "agarrarse a bordes y lianas, plataformas que se mueven, y más salas secretas."], uso=""),
+]
 
 class Juego:
     def __init__(self, usuario):
@@ -3190,6 +3483,7 @@ class Juego:
         self.mandos = []
         self.actualizar_mandos()
         self.ctl_q = self.ctl_sel = 0
+        self.guia = None
         self.ctl_espera = False
         self.dos = False
         self.t = 0
@@ -3497,10 +3791,15 @@ class Juego:
             j.x, j.y = cx - 20 + i * 24, 12 * T
             j.vx = j.vy = 0
         self.mundo.cam = max(0.0, min(self.mundo.nivel.w * T - ANCHO, cx - ANCHO / 2))
-        self.abrir_iris((cx - self.mundo.cam - 44, 150, cx - self.mundo.cam + 44, 280), self.cuadro[0])
+        self.abrir_iris((cx - self.mundo.cam - 44, 150, cx - self.mundo.cam + 44, 280), max(0, self.cuadro[0]))
 
     def cuadro_cerca(self):
         m = self.mundo
+        for k in (0, 1):
+            cx = cuadro_x(-1, k)
+            for j in m.jugadores:
+                if abs(j.x + j.w / 2 - cx) < 46 and j.suelo:
+                    return -1, k
         for cap_i in range(len(CAPITULOS)):
             for k in range(CUADROS_POR_CAP):
                 cx = cuadro_x(cap_i, k)
@@ -3532,6 +3831,11 @@ class Juego:
             self.dib_galeria()
 
     def entrar_cuadro(self, cap_i, k):
+        if cap_i < 0:                                   # cuadros de la guía: siempre abiertos
+            self.cuadro = (cap_i, k)
+            sx = cuadro_x(cap_i, k) - self.mundo.cam
+            self.cerrar_iris((sx - 44, 150, sx + 44, 280), 0, 5 + k, lambda: self.abrir_guia(k))
+            return
         if not cuadro_abierto(self.datos, cap_i, k):
             self.aviso = [motivo_cerrado(self.datos, cap_i, k), 110]
             return
@@ -3558,7 +3862,17 @@ class Juego:
             if not abierto:
                 v.texto(tx, 80, motivo_cerrado(self.datos, cap_i, 0), 12, "#6a5a90", "w", sombra=False, negrita=False)
         c.create_rectangle(0, 0, GALERIA_X0 * T - cam, 14 * T, fill="#6b5a8e", outline="", tags="din")
+        gx0 = GUIA_X0 * T - cam
+        gx1 = GALERIA_X0 * T - cam
+        if gx1 > 0 and gx0 < ANCHO:
+            c.create_rectangle(gx0, 0, gx1, 14 * T, fill="#a898cf", outline="", tags="din")
+            c.create_rectangle(gx0, 14 * T - 18, gx1, 14 * T, fill="#8878b0", outline="", tags="din")
+            v.texto(max(gx0 + 20, 20), 54, "Guía: cómo se juega", 20, "#2a1f45", "w", sombra=False)
+            v.texto(max(gx0 + 20, 20), 80, "Entra para ver los movimientos y las cosas del mapa", 12, "#4a3a70", "w",
+                    sombra=False, negrita=False)
         v.tiles(m.nivel, dict(PAL_GALERIA), cam)
+        for k in (0, 1):
+            self.dib_cuadro_guia(k, cuadro_x(-1, k) - cam)
         for cap_i in range(len(CAPITULOS)):
             for k in range(CUADROS_POR_CAP):
                 self.dib_cuadro(cap_i, k, cuadro_x(cap_i, k) - cam)
@@ -3576,15 +3890,27 @@ class Juego:
         v.texto(ANCHO / 2, ALTO - 14, pista, 11, "#f5f0ff", negrita=False)
         if self.cuadro_ahora:
             cap_i, k = self.cuadro_ahora
-            ab = cuadro_abierto(self.datos, cap_i, k)
-            v.texto(ANCHO / 2, 100, "R: entrar" if ab else "Cerrado: " + motivo_cerrado(self.datos, cap_i, k), 18,
+            ab = cap_i < 0 or cuadro_abierto(self.datos, cap_i, k)
+            v.texto(ANCHO / 2, 100, f"{nombre_tecla(self.teclas_de(0, 'ataque')[0])}: entrar" if ab else "Cerrado: " + motivo_cerrado(self.datos, cap_i, k), 18,
                     "#ffe36e" if ab else "#ff9a9a")
         if self.aviso:
             v.texto(ANCHO / 2, 140, self.aviso[0], 20, "#ff9a9a")
 
     def nombre_cuadro(self, cap_i, k):
+        if cap_i < 0:
+            return ("Movimientos", "Objetos del mapa")[k]
         cap = CAPITULOS[cap_i]
         return cap["niveles"][k] if k < 3 else ("Jefe: " + cap["jefe"] if k == 3 else cap["ritmo"])
+
+    def dib_cuadro_guia(self, k, sx):
+        if not -60 < sx < ANCHO + 60:
+            return
+        c, v = self.canvas, self.vista
+        cerca = self.cuadro_ahora == (-1, k)
+        c.create_rectangle(sx - 52, 142, sx + 52, 288, fill="#e1b85f" if cerca else "#a7753f", outline=NEGRO, width=3,
+                           tags="din")
+        pintura(v, sx - 44, 150, sx + 44, 280, CAPITULOS[0], 5 + k, False, self.t)
+        v.texto(sx, 304, self.nombre_cuadro(-1, k), 10, NEGRO, sombra=False)
 
     def dib_cuadro(self, cap_i, k, sx):
         if not -60 < sx < ANCHO + 60:
@@ -3616,6 +3942,115 @@ class Juego:
             for i in range(3):
                 libre = i in d["gotitas"] or d["hecho"]
                 v.gotita(sx - 24 + i * 24, 330, 6, 0, "#58c8f5" if libre else "#6a5a90")
+
+    # ------------------------------------------------------------ la guía (movimientos y objetos)
+    def abrir_guia(self, tipo):
+        self.guia = dict(tipo=tipo, i=0, t=0, m=None, e={}, sube=0)
+        self.estado = "guia"
+        self.cargar_guia()
+        self.abrir_iris((ANCHO / 2 - 4, ALTO / 2 - 3, ANCHO / 2 + 4, ALTO / 2 + 3), 0)
+
+    def paginas_guia(self):
+        return MOVIMIENTOS if self.guia["tipo"] == 0 else OBJETOS
+
+    def cargar_guia(self):
+        """Prepara el escenario de la página actual (y lo reinicia)."""
+        g = self.guia
+        pag = self.paginas_guia()[g["i"]]
+        g["t"], g["e"], g["m"] = 0, {"aire": 0}, None
+        pj = self.pjs()[0]
+        if g["tipo"] == 0:
+            nivel = escenario(pag["cosas"], pag["inicio"])
+        elif pag["cosas"] is not None:
+            nivel = escenario(pag["cosas"])
+        else:
+            return
+        m = Mundo(nivel, [pj], "galeria", semilla=5)
+        if pag.get("jefe"):
+            g["jefe_n"] = g.get("jefe_n", 0)
+            m.jefe = Jefe(g["jefe_n"] % len(JEFES), ANCHO * 0.72, GUIA_SUELO * T)
+        m.cam, m.camy = 0.0, GUIA_CAMY
+        g["m"] = m
+
+    def paso_guia(self):
+        g = self.guia
+        n = len(self.paginas_guia())
+        if self.pulsa("escape"):
+            self.guia = None
+            self.ir_galeria(conservar=True)
+            return
+        if self.pulsa("right"):
+            g["i"] = (g["i"] + 1) % n
+            self.cargar_guia()
+        elif self.pulsa("left"):
+            g["i"] = (g["i"] - 1) % n
+            self.cargar_guia()
+        m = g["m"]
+        if m is not None:
+            pag = self.paginas_guia()[g["i"]]
+            j = m.jugadores[0]
+            g["e"]["aire"] = 0 if j.suelo else g["e"]["aire"] + 1
+            if g["tipo"] == 0:
+                ent = frozenset(a for a in pag["guion"](g["t"], m, g["e"]) if a in ACCIONES)
+            else:
+                ent = self.mandos[0].leer()
+            m.paso([ent])
+            m.cam, m.camy = 0.0, GUIA_CAMY
+            g["t"] += 1
+            if g["tipo"] == 0 and g["t"] >= pag["ciclo"]:
+                self.cargar_guia()
+            elif pag.get("jefe") and (g["t"] % 420 == 0 or not (m.jefe and m.jefe.vivo)):
+                g["jefe_n"] = g.get("jefe_n", 0) + 1
+                self.cargar_guia()
+        else:
+            g["t"] += 1
+        self.dib_guia()
+
+    def dib_guia(self):
+        g, v, c = self.guia, self.vista, self.canvas
+        pag = self.paginas_guia()[g["i"]]
+        n = len(self.paginas_guia())
+        cap = CAPITULOS[g["i"] % 4 if g["tipo"] == 1 else 0]
+        if g["m"] is not None:
+            v.escena(g["m"], cap)
+        else:                                            # página sin escenario (cosas que aún no están)
+            v.limpiar()
+            v.fondo(("#3a2a66", "#c86cb8"), "personajes")
+            v.parallax(CAPITULOS[3], g["t"] * 0.8, g["t"], 0)
+            if pag.get("tecla"):
+                m = mapa_teclas(self.datos, 0)[pag["tecla"]]
+                v.texto(ANCHO / 2, 190, "Tecla reservada: " + nombre_tecla(m[0]), 20, "#ffe36e")
+            fx = ANCHO / 2 + math.sin(g["t"] * 0.05) * 60
+            fy = 120 + math.sin(g["t"] * 0.09) * 14
+            c.create_oval(fx - 14, fy - 8, fx + 14, fy + 10, fill="#7bd36a", outline=NEGRO, width=2, tags="din")
+            c.create_oval(fx - 24, fy - 22 - math.sin(g["t"] * 0.9) * 4, fx - 2, fy - 2, fill="#e9fbe5", outline=NEGRO, tags="din")
+            c.create_oval(fx + 2, fy - 22 + math.sin(g["t"] * 0.9) * 4, fx + 24, fy - 2, fill="#e9fbe5", outline=NEGRO, tags="din")
+            c.create_oval(fx + 6, fy - 6, fx + 12, fy, fill=NEGRO, outline="", tags="din")
+        # tarjeta de texto abajo
+        c.create_rectangle(30, 372, ANCHO - 30, ALTO - 36, fill="#fff7e6", outline="#ffe36e", width=4, tags="din")
+        v.texto(48, 394, pag["nombre"], 22, NEGRO, "w", sombra=False)
+        K = self.nombre_de_tecla_j1
+        if g["tipo"] == 0:
+            v.texto(48, 426, "Teclas:  " + pag["teclas"](K), 15, "#b04dd0", "w", sombra=False)
+        else:
+            if pag["estado"] == "ok":
+                etiqueta, col = "YA ESTÁ EN EL JUEGO", "#2f9e57"
+            else:
+                etiqueta, col = "PRÓXIMAMENTE", "#e4572e"
+            v.texto(ANCHO - 48, 394, etiqueta, 13, col, "e", sombra=False)
+            if pag["uso"]:
+                v.texto(48, 426, "Cómo:  " + pag["uso"], 15, "#b04dd0", "w", sombra=False)
+        for i, linea in enumerate(pag["desc"]):
+            v.texto(48, 456 + i * 20, linea, 12, "#2a1f45", "w", sombra=False, negrita=False)
+        titulo = "Movimientos" if g["tipo"] == 0 else "Objetos del mapa"
+        v.texto(18, 20, f"{titulo}   {g['i'] + 1} / {n}", 15, BLANCO, "w")
+        if g["tipo"] == 1 and g["m"] is not None:
+            v.texto(ANCHO - 18, 20, "Puedes moverte y probarlo tú", 13, "#ffe36e", "e")
+        v.texto(ANCHO / 2, ALTO - 16, "←  →  cambiar de página   ·   Esc  volver a la galería", 12, "#f5f0ff", negrita=False)
+
+    def nombre_de_tecla_j1(self, accion):
+        k = [t for t in mapa_teclas(self.datos, 0)[accion] if t != "sin_tecla"]
+        return nombre_tecla(k[0]) if k else "(sin tecla)"
 
     # ------------------------------------------------------------ jugar un nivel
     def iniciar_nivel(self, cap_i, k):
