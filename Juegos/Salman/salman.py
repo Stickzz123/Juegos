@@ -767,7 +767,8 @@ class Jugador:
         self.anim = 0
         self.prev = frozenset()
         self.listo = False
-        self.buceo = False              # en el aire con abajo: se tira de cabeza hacia el suelo              # Mayús sin dirección: preparado para salir corriendo
+        self.buceo = False
+        self.aterriza = 0               # pasos aplastado tras aterrizar (solo para el dibujo)              # en el aire con abajo: se tira de cabeza hacia el suelo              # Mayús sin dirección: preparado para salir corriendo
 
     def rect(self):
         return (self.x, self.y, self.w, self.h)
@@ -1140,7 +1141,7 @@ class Mundo:
             return
         if self.modo == "galeria":
             j.hp, j.inv = 3, 0
-        for nombre in ("inv", "cd", "bloqueo", "golpe", "caer_t"):
+        for nombre in ("inv", "cd", "bloqueo", "golpe", "caer_t", "aterriza"):
             if getattr(j, nombre) > 0:
                 setattr(j, nombre, getattr(j, nombre) - 1)
         if self.fin_t > 0:                     # fin de nivel: se quedan quietos celebrando
@@ -1292,12 +1293,15 @@ class Mundo:
             self.golpe_activo(j)
         # mover y chocar
         suelo_antes = j.suelo
+        vy_antes = j.vy
         self.mover_x(j, j.vx)
         self.mover_y(j)
         if j.suelo and not suelo_antes and j.buceo and not j.pic:
             j.buceo = False                              # cae de cabeza: sigue deslizándose (y más rápido)
             self.empezar_desliz(j, max(abs(j.vx) + 1.5, 7.8), 30)
         if j.suelo and not suelo_antes:
+            if vy_antes > 4 and j.desliz == 0:
+                j.aterriza = 7                           # se aplasta un momento al caer
             j.resorte = False
             self.efecto("polvo", j.x + j.w / 2, j.y + j.h, 0.8, -0.3, 14, "#e8dcc0", 5)
             if j.pic:
@@ -1924,10 +1928,17 @@ def pose(j, t, forzar=None, quien=""):
         d.update(lean=0.5 if tope else 0.36, bob=abs(s1) * 2.6, sy=1.0 - abs(c1) * 0.04,
                  brazo=((-1.9, -1.6) if tope else (-s1 * 1.5, s1 * 1.5)),
                  pies=[(s1 * 9.5, max(0.0, c1) * 6.5), (-s1 * 9.5, max(0.0, -c1) * 6.5)], veloz=1.0 if tope else 0.5)
-    elif est == "sube":
-        d.update(lean=0.1, sy=1.06, sx=0.95, brazo=(2.3, 2.0), pies=[(5.0, 6.0), (-3.0, 4.0)])
-    elif est == "cae":
-        d.update(brazo=(1.4, -1.2), pies=[(4.0, 0.5), (-4.0, 1.5)])
+    elif est == "sube":                                    # sube estirado, brazos y piernas hacia abajo
+        vy = j.vy if j is not None else -6.0
+        if vy < -2.5:
+            k = min(1.0, (-vy - 2.5) / 6.0)
+            d.update(sy=1.0 + 0.14 * k, sx=1.0 - 0.1 * k, brazo=(-0.18, 0.18), pies=[(0.8, 0.0), (-0.8, 0.8)])
+        else:                                              # arriba del todo: se inclina un poco y abre los brazos
+            k = 1.0 - max(0.0, -vy) / 2.5
+            d.update(rot=0.35 * k, brazo=(0.5 + 0.6 * k, -0.5 - 0.6 * k), pies=[(2.0, 1.5), (-1.5, 2.5)])
+    elif est == "cae":                                     # cae con los brazos arriba
+        sw = math.sin(t * 0.3) * 0.25
+        d.update(sy=1.03, brazo=(2.5 + sw, 2.1 - sw), pies=[(3.0, 1.5), (-3.0, 2.5)])
     elif est == "planeo":                                  # se balancea como colgado, con las piernas sueltas
         sw = math.sin(t * 0.09)
         pd = math.sin(t * 0.22)
@@ -1936,8 +1947,8 @@ def pose(j, t, forzar=None, quien=""):
                  aire=t)
     elif est == "golpe":
         d.update(lean=0.28, brazo=(-1.0, 1.57), pies=[(6.0, 0.0), (-5.0, 0.0)])
-    elif est == "deslizar":                                # panza al suelo, de cabeza y con los brazos delante
-        d.update(rot=1.25, piv=6.0, brazo=(3.0, 2.7), pies=[(1.5, 0.5), (-1.5, 1.5)])
+    elif est == "deslizar":                                # tumbado del todo, panza al suelo y brazos delante
+        d.update(rot=1.5708, piv=7.0, brazo=(3.05, 2.85), pies=[(0.6, 0.0), (-0.6, 0.8)])
     elif est == "pared":
         d.update(brazo=(2.7, 2.5), pies=[(3.0, 1.0), (1.5, 4.0)])
     elif est == "picado":
@@ -1976,6 +1987,10 @@ def pose(j, t, forzar=None, quien=""):
     if j is not None and j.carga > 14 and est in ("quieto", "corre", "cae", "sube"):
         d["brazo"] = (d["brazo"][0], -1.35)
         d["carga"] = j.carga
+    if j is not None and j.suelo and getattr(j, "aterriza", 0) > 0 and est in ("quieto", "corre", "listo"):
+        k = j.aterriza / 7.0
+        d.update(sy=1.0 - 0.22 * k, sx=1.0 + 0.16 * k, bob=d["bob"] - 3.0 * k,
+                 brazo=(1.2 * k + d["brazo"][0] * (1 - k), -1.2 * k + d["brazo"][1] * (1 - k)))
     # ---- cada personaje salta, planea y se mueve a su manera
     if quien == "pimienta" and est == "sube":
         prog = max(0.0, min(1.0, 1.0 - (-j.vy) / 11.8)) if j is not None else 0.45
@@ -1996,8 +2011,6 @@ def pose(j, t, forzar=None, quien=""):
             d.update(sx=1.0, sy=1.0, brazo=(0.3, 0.5), pies=[(1.5, 1.0), (-1.5, 1.0)])
         elif est == "planeo":
             d["brazo"] = (-0.5, 0.7)
-    elif quien == "fresa" and est == "sube":
-        d["brazo"] = (2.6, 2.6)
     if d["ojos"] == "normal" and (t // 6) % 27 == 0:
         d["ojos"] = "cierra"
     return d
@@ -2067,11 +2080,13 @@ def dib_salman(r, po, t, j, pj):
     mid = ((hip[0] + cue[0]) / 2, (hip[1] + cue[1]) / 2)
     # cola larga que se mueve sola
     cen = []
-    for k in range(7):
+    for k in range(7 if est != "deslizar" else 0):
         subida = k * 0.9 if est in ("corre", "sube") else (-k * 0.25 if est == "cae" else 0.0)
         enroll = math.sin(k * 0.55) * 5 * k / 6 if est == "sube" else 0.0       # al saltar se enrosca
         cen.append((hip[0] - 3 - 4.0 * k + enroll, hip[1] - 1 + math.sin(t * 0.16 - k * 0.8) * (1 + k * 0.45)
                     + subida + enroll))
+    if est == "deslizar":                                      # tumbado: la cola se arrastra por detrás
+        cen = [(hip[0] + 3 + math.sin(t * 0.3 - k) * 0.6, hip[1] - 2 - 4.0 * k) for k in range(7)]
     r.cinta(cen, 3.6, 0.8, V)
     r.elipse(cen[-1][0], cen[-1][1], 2.2, 2.2, NAR)
     r.linea(hom, mb, 3.2, V2)
@@ -2123,8 +2138,12 @@ def dib_pimienta(r, po, t, j, pj):
     # bufanda larga y cola de gata
     bufa = [(cue[0] - 2.5 - 3.4 * k, cue[1] - 0.5 + math.sin(t * 0.3 - k * 0.7) * (0.8 + k * 0.5) + vel * 0.15 * k)
             for k in range(9)]
+    if est == "deslizar":
+        bufa = [(cue[0] - 3 + math.sin(t * 0.3 - k * 0.7) * (0.5 + k * 0.3), cue[1] - 3.4 * k) for k in range(9)]
     r.cinta(bufa, 2.4, 1.2, BUF)
     cola = [(hip[0] - 4 - 1.8 * k, hip[1] + 1 + k * 1.9 + math.sin(t * 0.1 + k * 0.6) * 1.5) for k in range(7)]
+    if est == "deslizar":
+        cola = [(hip[0] + 3 + math.sin(t * 0.1 + k * 0.6) * 0.8, hip[1] - 2 - 2.4 * k) for k in range(7)]
     r.cinta(cola, 3.2, 2.2, P)
     r.elipse(cola[-1][0], cola[-1][1] + 1.5, 2.6, 2.6, CL)
     r.linea(hom, mb, 3.0, P)
