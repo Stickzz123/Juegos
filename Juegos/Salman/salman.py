@@ -768,7 +768,7 @@ class Jugador:
         self.prev = frozenset()
         self.listo = False
         self.buceo = False
-        self.voltereta = False          # ha saltado: arriba del todo da una voltereta (solo dibujo)
+        self.plancha = False            # ha saltado desde un barrido: vuela tumbado (solo dibujo)
         self.aterriza = 0               # pasos aplastado tras aterrizar (solo para el dibujo)              # en el aire con abajo: se tira de cabeza hacia el suelo              # Mayús sin dirección: preparado para salir corriendo
 
     def rect(self):
@@ -1218,12 +1218,12 @@ class Mundo:
         if "abajo" in ent and "salto" in nuevo and j.suelo and self.pisa_plataforma(j):
             j.caer_t, j.vy, j.suelo, j.buf = 12, 2.0, False, 0
         elif j.buf > 0 and j.coyote > 0 and j.estado == "vivo":
+            j.plancha = j.desliz > 0                     # saltar desde el barrido: sale tumbado
             if j.desliz > 0:
                 j.desliz = 0
                 self.levantar(j)
             if j.lance > 0:                              # saltar en plena vuelta: conserva el impulso
                 j.lance = j.golpe = 0
-            j.voltereta = True
             j.vy = -SALTO
             j.buf = j.coyote = 0
             j.suelo, j.resorte = False, False
@@ -1310,7 +1310,7 @@ class Mundo:
                 self.impacto(j)
         if j.suelo:
             j.pic = False
-            j.voltereta = False
+            j.plancha = False
         j.pared = self.tocando_pared(j, eje)
         # adentro del escenario (2 jugadores) y fuera del mapa
         if self.modo in ("normal", "ritmo") and len(self.jugadores) > 1:
@@ -1994,13 +1994,13 @@ def pose(j, t, forzar=None, quien=""):
         k = j.aterriza / 7.0
         d.update(sy=1.0 - 0.22 * k, sx=1.0 + 0.16 * k, bob=d["bob"] - 3.0 * k,
                  brazo=(1.2 * k + d["brazo"][0] * (1 - k), -1.2 * k + d["brazo"][1] * (1 - k)))
-    if j is not None and getattr(j, "voltereta", False) and est in ("sube", "cae") and -6.0 < j.vy < 6.0:
-        prog = (j.vy + 6.0) / 12.0                       # arriba del todo: voltereta completa hacia delante
-        d.update(rot=prog * 6.2832, sx=1.0, sy=0.95, lean=0.15, bob=1.0,
-                 brazo=(0.9, -0.4), pies=[(4.0, 6.0), (-1.0, 6.5)])
+    if j is not None and getattr(j, "plancha", False) and est in ("sube", "cae"):
+        est = d["est"] = "buceo"                         # saltó desde el barrido: vuela tumbado
+    if est == "buceo":                                   # de cabeza: cuanto más rápido cae, más apunta al suelo
+        vy = j.vy if j is not None else 6.0
+        rot = 1.35 + 0.25 * max(-1.0, vy / 6.0) if vy < 0 else 1.75 + 0.75 * min(1.0, vy / 10.0)
+        d.update(rot=rot, lean=0.0, sx=1.0, sy=1.0, bob=0.0, brazo=(3.0, 2.8), pies=[(0.6, 0.0), (-0.6, 0.8)])
     # ---- cada personaje salta, planea y se mueve a su manera
-    if quien == "pimienta" and est == "sube" and False:
-        pass
     elif quien == "salman" and est == "planeo":
         ala = math.sin(t * 0.25) * 0.25
         d["brazo"] = (-2.3 + ala, 2.3 - ala)                  # abre las membranas y las agita

@@ -12,6 +12,7 @@ Pantalla principal (clic, flechas + Enter, o teclas 1, 2 y 3):
     Online -> contra otro ordenador de la red: el que crea la partida elige colores, el tiempo de cada uno
        (puede ser distinto) y el incremento.
 Si cierras a mitad de partida, la tienes en "Continuar partida".
+Mientras juegas, el ordenador ya va analizando tus jugadas (con otros núcleos, sin frenar el juego).
 Al acabar cada partida puedes pulsar "Revisar partida": el ordenador analiza todas las jugadas y te dice
 cuáles fueron brillantes (!!), grandes (!) o las mejores, y dónde te equivocaste y por qué, como en las webs.
 
@@ -32,8 +33,10 @@ Reglas: todas las del ajedrez (enroque, al paso, coronación, jaque mate, ahogad
 y tablas por triple repetición, 50 movimientos o falta de material.
 """
 
+import concurrent.futures as cf
 import json
 import math
+import multiprocessing as mp
 import os
 import random
 import sys
@@ -101,7 +104,9 @@ INCREMENTOS = [0, 1, 2, 3, 5, 10]                   # segundos que se suman al h
 MAX_ANTICIPADAS = 10                    # jugadas que se pueden preparar seguidas en el online
 DESHACER_HISTORIA = 3                   # deshacer permitidos en cada episodio de la historia
 ANALISIS_PROF = 10                      # la revisión piensa hasta 10 jugadas por delante...
-ANALISIS_TIEMPO = 0.8                   # ...o 0,8 s por posición (lo que llegue antes)
+ANALISIS_TIEMPO = 0.6                   # ...o 0,6 s por posición (lo que llegue antes)
+ANALISIS_LIBRO = 0.1                    # las jugadas de libro casi no hace falta pensarlas
+ANALISIS_ESPERA = 6                     # al acabar, lo que falte por analizar se reparte para tardar unos 6 s
 FILAS_REV = 10                          # filas de la lista de jugadas en la pantalla de revisión
 # cómo se llama cada tipo de jugada, su color, su marca y lo que se dice de ella (como en las webs de ajedrez)
 CATEGORIAS = [("Brillante", "#1baca6", "!!", "¡Brillante! Un sacrificio que además es la mejor jugada."),
@@ -1332,7 +1337,7 @@ class Analizador:
     def es_unica(self, pos, movs, mejor_m, mejor_v, prof):
         """True si ninguna otra jugada se queda a menos de 10 puntos de % de ganar de la mejor."""
         umbral = int(cp_de_puntos(puntos_victoria(mejor_v) - 10))
-        self.limite = time.monotonic() + 0.4
+        self.limite = time.monotonic() + min(0.4, self.tiempo / 2)    # como mucho, la mitad del tiempo
         try:
             for m in movs:
                 if m == mejor_m:
@@ -1404,18 +1409,8 @@ def clasificar_jugada(i, pos, m, n, r, anterior, movs, apertura):
             "apertura": apertura, "texto": explicar(cat, pos, m, n, r, extra)}
 
 
-def analizar_partida(posiciones, movs, parar, progreso):
-    """Analiza cada jugada de una partida. posiciones[i] es la posición antes de la jugada i (y la última, la final).
-    Devuelve {'jugadas': [...], 'evals': [...]} o None si se cancela. progreso = [hechas, total] va creciendo."""
-    an = Analizador()
-    datos = []
-    progreso[0], progreso[1] = 0, len(posiciones)
-    for i, pos in enumerate(posiciones):
-        r = an.analizar(pos, movs[i] if i < len(movs) else None, parar)
-        if parar.is_set():
-            return None
-        datos.append(r)
-        progreso[0] += 1
+def montar_analisis(posiciones, movs, datos):
+    """Con lo que ha pensado el analizador de cada posición, clasifica las jugadas y saca la barra de evaluación."""
     jugadas, seguidas, en_libro = [], [], True
     for i, m in enumerate(movs):
         seguidas.append(cadena_mov(m))
@@ -1428,6 +1423,113 @@ def analizar_partida(posiciones, movs, parar, progreso):
         v = r["v"] if r["vj"] is None else max(r["v"], r["vj"])
         evals.append(v if pos.turno == "w" else -v)
     return {"jugadas": jugadas, "evals": evals}
+
+
+def analizar_partida(posiciones, movs, parar, progreso):
+    """Analiza una partida entera aquí mismo (se usa solo si no se pueden usar otros procesos).
+    Devuelve {'jugadas': [...], 'evals': [...]} o None si se cancela. progreso = [hechas, total] va creciendo."""
+    an = Analizador()
+    datos = []
+    progreso[0], progreso[1] = 0, len(posiciones)
+    for i, pos in enumerate(posiciones):
+        r = an.analizar(pos, movs[i] if i < len(movs) else None, parar)
+        if parar.is_set():
+            return None
+        datos.append(r)
+        progreso[0] += 1
+    return montar_analisis(posiciones, movs, datos)
+
+
+# ---------------------------------------------------------------- análisis en otros procesos (otros núcleos)
+def datos_posicion(pos):
+    """La posición en forma sencilla para mandarla a otro proceso."""
+    return "".join(pos.tablero), pos.turno, pos.enroque, pos.paso, pos.medio, pos.jugada
+
+
+def posicion_de(datos):
+    pos = Posicion.__new__(Posicion)
+    tablero, pos.turno, pos.enroque, pos.paso, pos.medio, pos.jugada = datos
+    pos.tablero = list(tablero)
+    return pos
+
+
+_analizador = None              # en cada proceso ayudante, un analizador que recuerda lo que ya ha visto
+
+
+def analizar_en_proceso(datos, jugada, tiempo):
+    """Lo que hace cada proceso ayudante: analizar una posición (y la jugada que se hizo en ella)."""
+    global _analizador
+    if _analizador is None:
+        _analizador = Analizador()
+    _analizador.tiempo = tiempo
+    return _analizador.analizar(posicion_de(datos), jugada, threading.Event())
+
+
+class Analista:
+    """Reparte el análisis entre otros procesos, que usan otros núcleos del ordenador: así se analiza
+    mientras se juega sin frenar el juego, y al acabar se analizan varias posiciones a la vez."""
+
+    def __init__(self):
+        self.n = max(1, min(4, os.cpu_count() or 2))            # ayudantes al acabar la partida: todos los núcleos
+        self.n_juego = max(1, self.n - 1)                       # mientras se juega, uno se deja libre para el juego
+        self.hechos = {}            # (posición, jugada) -> lo que se ha mandado a analizar (un "future")
+        self.cola = []              # lo que falta por mandar: (clave, datos, jugada, tiempo máximo)
+        self.en_cola = set()
+        self.vuelo = []             # lo que se está analizando ahora mismo
+        try:
+            self.pool = cf.ProcessPoolExecutor(max_workers=self.n, mp_context=mp.get_context("spawn"))
+        except Exception:
+            self.pool = None        # no se puede: se analizará como antes, en este mismo programa
+
+    def pedir(self, pos, jugada, libro=False):
+        """Apunta una posición para analizar. Devuelve su clave (para luego recoger el resultado)."""
+        k = (clave(pos), jugada)
+        if k not in self.hechos and k not in self.en_cola:
+            self.cola.append((k, datos_posicion(pos), jugada, ANALISIS_LIBRO if libro else ANALISIS_TIEMPO))
+            self.en_cola.add(k)
+        return k
+
+    def pendientes(self):
+        return len(self.cola) + len(self.vuelo)
+
+    def avanzar(self, tiempo=None):
+        """Manda trabajo a los ayudantes que estén libres (sin pasarse: uno por ayudante).
+        Con 'tiempo' es que la partida ya ha acabado: entonces se usan todos los núcleos."""
+        if self.pool is None:
+            return
+        self.vuelo = [f for f in self.vuelo if not f.done()]
+        maximo_vuelo = self.n if tiempo else self.n_juego
+        while self.cola and len(self.vuelo) < maximo_vuelo:
+            k, datos, jugada, maximo = self.cola.pop(0)
+            self.en_cola.discard(k)
+            try:
+                f = self.pool.submit(analizar_en_proceso, datos, jugada, min(maximo, tiempo or maximo))
+            except Exception:
+                self.pool = None
+                return
+            self.hechos[k] = f
+            self.vuelo.append(f)
+
+    def resultado(self, k):
+        """El análisis ya hecho de esa clave, None si aún no está, o "error" si ha fallado."""
+        f = self.hechos.get(k)
+        if f is None or not f.done():
+            return None
+        try:
+            return f.result()
+        except Exception:
+            return "error"
+
+    def olvidar_cola(self):
+        """Al empezar otra partida, lo que no se ha mandado aún ya no hace falta (lo ya hecho se guarda)."""
+        self.cola, self.en_cola = [], set()
+        if len(self.hechos) > 3000:
+            self.hechos = {k: f for k, f in self.hechos.items() if not f.done()}
+
+    def cerrar(self):
+        if self.pool is not None:
+            self.pool.shutdown(wait=False, cancel_futures=True)
+            self.pool = None
 
 
 # ============================================================== DIBUJO DE PIEZAS
@@ -1589,6 +1691,9 @@ class Juego:
         self.espera_bot = 0
         self.espera_obj = ESPERA_BOT    # cuánto espera el bot antes de mover (menos si va justo de tiempo)
         self.tic = time.monotonic()     # para medir el tiempo de los relojes
+        self.analista = Analista()  # analiza las jugadas en otros procesos mientras se juega
+        self.claves_an = []         # lo que hay que recoger del analista para la revisión
+        self.tiempo_fin = ANALISIS_TIEMPO
         self.ev_analisis = None     # para parar el análisis de la partida
         self.analizando = False
         self.analisis = None        # el resultado del análisis (o None si aún no está)
@@ -1658,6 +1763,7 @@ class Juego:
         self.fin_pend = None
         self.promocion = None
         self.premovs = []                       # jugadas preparadas (online), en orden: [(desde, hasta), ...]
+        self.analista.olvidar_cola()
         self.dialogo = None
         self.deshacer_restantes = DESHACER_HISTORIA
         self.reloj = {"w": None, "b": None}     # segundos que le quedan a cada uno (None = sin reloj)
@@ -1915,6 +2021,8 @@ class Juego:
         mate = self.fin_pend is not None and self.fin_pend[0] == "mate"
         self.movs.append(m)
         self.jugadas.append(texto_jugada(antes, m, en_jaque(self.pos), mate))
+        libro = " ".join(cadena_mov(x) for x in self.movs) in LIBRO
+        self.analista.pedir(antes, m, libro)                    # se analiza ya, en otro proceso
         self.ultima = (m[0], m[1])
         self.seleccion, self.destinos = None, []
         self.anim = {"pieza": self.pos.tablero[m[1]], "desde": m[0], "hasta": m[1], "t": 0} if animar else None
@@ -1995,7 +2103,10 @@ class Juego:
         ahora = time.monotonic()
         self.correr_reloj(min(1.0, ahora - self.tic))
         self.tic = ahora
-        if self.analizando:
+        self.analista.avanzar(self.tiempo_fin if self.claves_an else None)   # al acabar, si falta mucho, se piensa menos
+        if self.analizando and self.claves_an:
+            self.recoger_analisis()
+        elif self.analizando:
             r = self.res_analisis
             if r is not None and r[0] is self.ev_analisis:
                 self.analizando, self.analisis, self.res_analisis = False, r[1], None
@@ -2227,9 +2338,11 @@ class Juego:
             self.cancelar_analisis()
             self.con.cerrar()
             self.guardar()
+            self.analista.cerrar()
             self.root.destroy()
             return
         self.cerrar_partida()
+        self.analista.cerrar()
         self.root.destroy()
 
     def ir_a(self, estado):
@@ -3037,11 +3150,41 @@ class Juego:
         return botones
 
     def lanzar_analisis(self):
-        """El ordenador analiza la partida en otro hilo, para no parar la ventana."""
+        """Al acabar la partida: recoger lo que el analista ya tiene y pedirle lo que falte."""
         self.cancelar_analisis()
         self.pos_an, self.movs_an, self.textos_an = self.historial + [self.pos], list(self.movs), list(self.jugadas)
         self.analisis, self.analizando, self.res_analisis = None, True, None
         self.progreso = [0, len(self.pos_an)]
+        if self.analista.pool is None:
+            self.analizar_aqui()
+            return
+        jugadas = self.movs_an + [None]                          # la posición final, sin jugada
+        self.claves_an = [self.analista.pedir(p, m) for p, m in zip(self.pos_an, jugadas)]
+        falta = self.analista.pendientes()                      # se decide una vez: cuánto pensar en lo que falta
+        self.tiempo_fin = max(0.15, min(ANALISIS_TIEMPO, ANALISIS_ESPERA * self.analista.n / max(1, falta)))
+        self.recoger_analisis()
+
+    def recoger_analisis(self):
+        """Mira qué posiciones ya están analizadas; cuando estén todas, monta la revisión."""
+        datos = [self.analista.resultado(k) for k in self.claves_an]
+        if "error" in datos:                                    # un ayudante ha fallado: se hace aquí
+            self.analista.cerrar()
+            self.claves_an = []
+            self.analizar_aqui()
+            return
+        hechas = sum(1 for d in datos if d is not None)
+        if hechas != self.progreso[0]:
+            self.progreso[0] = hechas
+            self.sucio = self.sucio or self.estado == "revision"
+        if hechas == len(datos):
+            try:
+                self.analisis = montar_analisis(self.pos_an, self.movs_an, datos)
+            except Exception:
+                self.analisis = {"error": True}
+            self.analizando, self.claves_an, self.sucio = False, [], True
+
+    def analizar_aqui(self):
+        """Como antes: todo el análisis en un hilo de este programa (si no se pueden usar otros procesos)."""
         evento = self.ev_analisis = threading.Event()
         pos_an, movs_an, progreso = self.pos_an, self.movs_an, self.progreso
 
@@ -3060,6 +3203,7 @@ class Juego:
         self.analizando = False
         self.analisis = None
         self.res_analisis = None
+        self.claves_an = []
 
     def abrir_revision(self):
         self.estado, self.rev_i, self.foco, self.sucio = "revision", 0, None, True
